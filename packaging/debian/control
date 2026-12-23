@@ -1,0 +1,29 @@
+Source: bettermon
+Section: net
+Priority: optional
+Maintainer: Mohamad Javad <mohamad-javad@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ cargo,
+ rustc (>= 1.78),
+ clang,
+ pkg-config,
+ libbpf-dev,
+ libelf-dev,
+ zlib1g-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/mohamad-javad/bettermon
+Vcs-Browser: https://github.com/mohamad-javad/bettermon
+Vcs-Git: https://github.com/mohamad-javad/bettermon.git
+
+Package: bettermon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ethtool, iproute2
+Description: Three-level Linux network packet, PHY/MAC, error, and checksum monitor
+ bettermon (executable: btmon) monitors Linux network traffic across three
+ architectural levels: pre-RAM physical/MAC hardware via ethtool Generic Netlink
+ and SIOCETHTOOL ioctls, driver/ring entry via eBPF XDP, and kernel RAM
+ (sk_buff) via eBPF TC and tp_btf tracepoints including dynamic BTF
+ skb_drop_reason attribution and optional high-rate checksum verification and
+ repair.

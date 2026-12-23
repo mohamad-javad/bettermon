@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config libbpf-dev libelf-dev zlib1g-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Smoke test CLI JSON output
+        run: ./target/release/btmon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null
+
+  fedora:
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: dnf install -y --disablerepo=fedora-cisco-openh264 --setopt=zchunk=False --setopt=install_weak_deps=False --setopt=retries=5 rust cargo clang pkgconf-pkg-config libbpf-devel elfutils-libelf-devel zlib-devel python3
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Smoke test CLI JSON output
+        run: ./target/release/btmon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null

@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0); defaults to v<Cargo.toml version>'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            VER="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+            TAG="v${VER}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config libbpf-dev libelf-dev zlib1g-dev dpkg-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package tarball and .deb
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist
+          PKG_DIR="bettermon-${TAG}-linux-x86_64"
+          rm -rf "${PKG_DIR}"
+          mkdir -p "${PKG_DIR}/docs"
+          install -m 0755 target/release/btmon "${PKG_DIR}/btmon"
+          install -m 0644 README.md LICENSE-MIT LICENSE-APACHE "${PKG_DIR}/"
+          install -m 0644 docs/ARCHITECTURE.md "${PKG_DIR}/docs/"
+          tar -czf "dist/${PKG_DIR}.tar.gz" "${PKG_DIR}"
+          rm -rf "${PKG_DIR}"
+          bash packaging/build-deb.sh "${VERSION}" dist
+
+      - name: Upload Ubuntu release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ubuntu-packages
+          path: dist/*
+
+  build-fedora:
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            VER="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+            TAG="v${VER}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install build dependencies
+        run: dnf install -y --disablerepo=fedora-cisco-openh264 --setopt=zchunk=False --setopt=install_weak_deps=False --setopt=retries=5 rust cargo clang pkgconf-pkg-config libbpf-devel elfutils-libelf-devel zlib-devel rpm-build
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package .rpm
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: bash packaging/build-rpm.sh "${VERSION}" dist
+
+      - name: Upload Fedora release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: fedora-packages
+          path: dist/*.rpm
+
+  publish:
+    needs:
+      - build-ubuntu
+      - build-fedora
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            VER="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+            TAG="v${VER}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: bettermon ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: release-assets/*

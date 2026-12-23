@@ -1,0 +1,45 @@
+# Maintainer: Mohamad Javad <mohamad-javad@users.noreply.github.com>
+pkgname=bettermon
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/mohamad-javad/bettermon'
+license=('MIT' 'Apache-2.0')
+depends=('libbpf' 'glibc')
+makedepends=('rust' 'cargo' 'clang' 'pkgconf')
+optdepends=(
+    'ethtool: hardware PHY/MAC diagnostics'
+    'iproute2: standard Linux networking tools'
+)
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/mohamad-javad/bettermon/archive/refs/tags/v${pkgver}.tar.gz")
+# Run `updpkgsums` before publishing to AUR.
+sha256sums=('SKIP')
+
+prepare() {
+    cd "${pkgname}-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "${pkgname}-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+check() {
+    cd "${pkgname}-${pkgver}"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+    install -Dm755 "target/release/btmon" "${pkgdir}/usr/bin/btmon"
+    install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+    install -Dm644 "docs/ARCHITECTURE.md" "${pkgdir}/usr/share/doc/${pkgname}/ARCHITECTURE.md"
+    install -Dm644 "LICENSE-MIT" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
+    install -Dm644 "LICENSE-APACHE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+}

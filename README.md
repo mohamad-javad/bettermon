@@ -1,6 +1,7 @@
 # bettermon (`btmon`)
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![CI](https://github.com/mohamad-javad/bettermon/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamad-javad/bettermon/actions/workflows/ci.yml)
 [![Platform: Linux](https://img.shields.io/badge/platform-Linux%205.17%2B-brightgreen.svg)](#requirements)
 [![Built with Rust + eBPF](https://img.shields.io/badge/built%20with-Rust%20%2B%20CO--RE%20eBPF-orange.svg)](#architecture)
 
@@ -78,6 +79,36 @@ sudo apt install rustc cargo clang pkg-config libbpf-dev libelf-dev zlib1g-dev
 
 ---
 
+## Installation
+
+### Prebuilt Packages (GitHub Releases)
+
+Download the latest `.deb`, `.rpm`, or `.tar.gz` from the [Releases](https://github.com/mohamad-javad/bettermon/releases) page:
+
+```bash
+# Ubuntu 24.04+ / Debian 13+ (requires libbpf1, glibc >= 2.39)
+sudo apt install ./bettermon_0.1.0_amd64.deb
+
+# Fedora (requires libbpf)
+sudo dnf install ./bettermon-0.1.0-1.fc*.x86_64.rpm
+
+# Portable tarball
+tar -xzf bettermon-v0.1.0-linux-x86_64.tar.gz
+sudo install -m 0755 bettermon-v0.1.0-linux-x86_64/btmon /usr/local/bin/btmon
+```
+
+### From crates.io
+
+Once published, install via Cargo (requires system `clang`, `pkg-config`, and `libbpf` headers):
+
+```bash
+cargo install bettermon
+```
+
+See [docs/PACKAGING.md](docs/PACKAGING.md) for building `.deb`/`.rpm` locally, COPR, AUR, and Debian/Ubuntu packaging guides.
+
+---
+
 ## Build & Run
 
 ```bash
@@ -130,7 +161,10 @@ sudo ./target/release/btmon --once --json --interval 500
 ## Architecture & Packaging
 
 - Full technical design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Fedora RPM spec template: [packaging/bettermon.spec](packaging/bettermon.spec)
+- Packaging & distro guide: [docs/PACKAGING.md](docs/PACKAGING.md)
+- Fedora RPM specs: [packaging/bettermon.spec](packaging/bettermon.spec) (source), [packaging/bettermon-bin.spec](packaging/bettermon-bin.spec) (binary)
+- Arch Linux AUR PKGBUILD: [packaging/aur/PKGBUILD](packaging/aur/PKGBUILD)
+- Debian source templates: [packaging/debian/](packaging/debian/)
 - Minimal dependency tree: only 7 standard distro-packaged crates (`anyhow`, `clap`, `crossterm`, `libc`, `ratatui`, `serde`, `serde_json`).
 
 ---
