@@ -1,6 +1,6 @@
 # Maintainer: Mohamad Javad <mohamad-javad@users.noreply.github.com>
 pkgname=bettermon
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)'
 arch=('x86_64' 'aarch64')

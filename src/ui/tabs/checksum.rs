@@ -1,13 +1,19 @@
 use crate::model::Snapshot;
 use crate::ui::theme;
-use crate::ui::widgets::{fmt_count, fmt_pass_pct};
+use crate::ui::widgets::{fmt_count_mode, fmt_pass_pct, DisplayPrefs};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 use ratatui::Frame;
 
-pub fn render(f: &mut Frame, area: Rect, snap: &Snapshot, selected_idx: usize) {
+pub fn render(
+    f: &mut Frame,
+    area: Rect,
+    snap: &Snapshot,
+    selected_idx: usize,
+    display: DisplayPrefs,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -68,7 +74,7 @@ pub fn render(f: &mut Frame, area: Rect, snap: &Snapshot, selected_idx: usize) {
     );
 
     // Middle: Per-Protocol Checksum Table for selected interface
-    render_protocol_checksum_table(f, chunks[1], snap, selected_idx);
+    render_protocol_checksum_table(f, chunks[1], snap, selected_idx, display);
 
     // Bottom: Left = per-iface attachment status, Right = per-CPU softnet_stat
     let bottom = Layout::default()
@@ -76,11 +82,17 @@ pub fn render(f: &mut Frame, area: Rect, snap: &Snapshot, selected_idx: usize) {
         .constraints([Constraint::Percentage(48), Constraint::Percentage(52)])
         .split(chunks[2]);
 
-    render_attachments(f, bottom[0], snap);
-    render_softnet(f, bottom[1], snap);
+    render_attachments(f, bottom[0], snap, display);
+    render_softnet(f, bottom[1], snap, display);
 }
 
-fn render_protocol_checksum_table(f: &mut Frame, area: Rect, snap: &Snapshot, selected_idx: usize) {
+fn render_protocol_checksum_table(
+    f: &mut Frame,
+    area: Rect,
+    snap: &Snapshot,
+    selected_idx: usize,
+    display: DisplayPrefs,
+) {
     let header = Row::new([
         "Protocol",
         "XDP Pkts",
@@ -94,6 +106,7 @@ fn render_protocol_checksum_table(f: &mut Frame, area: Rect, snap: &Snapshot, se
     .style(theme::header_style())
     .height(1);
 
+    let cf = display.number_format;
     let (rows, title) = if let Some(iface) = snap.interfaces.get(selected_idx) {
         let x = &iface.ebpf.xdp;
         let t = &iface.ebpf.tc;
@@ -102,15 +115,15 @@ fn render_protocol_checksum_table(f: &mut Frame, area: Rect, snap: &Snapshot, se
             let pass_txt = fmt_pass_pct(valid, chk);
             Row::new(vec![
                 Cell::from(name.to_string()).style(theme::text_style()),
-                Cell::from(fmt_count(pkts)),
-                Cell::from(fmt_count(chk)),
-                Cell::from(fmt_count(valid)).style(Style::default().fg(theme::RX_COLOR)),
-                Cell::from(fmt_count(bad)).style(if bad > 0 {
+                Cell::from(fmt_count_mode(pkts, cf)),
+                Cell::from(fmt_count_mode(chk, cf)),
+                Cell::from(fmt_count_mode(valid, cf)).style(Style::default().fg(theme::RX_COLOR)),
+                Cell::from(fmt_count_mode(bad, cf)).style(if bad > 0 {
                     theme::err_style()
                 } else {
                     theme::ok_style()
                 }),
-                Cell::from(fmt_count(rep)).style(if rep > 0 {
+                Cell::from(fmt_count_mode(rep, cf)).style(if rep > 0 {
                     theme::warn_style()
                 } else {
                     theme::muted_style()
@@ -120,7 +133,7 @@ fn render_protocol_checksum_table(f: &mut Frame, area: Rect, snap: &Snapshot, se
                 } else {
                     theme::muted_style()
                 }),
-                Cell::from(fmt_count(skip)).style(theme::muted_style()),
+                Cell::from(fmt_count_mode(skip, cf)).style(theme::muted_style()),
             ])
             .style(theme::zebra_row_style(idx))
         };
@@ -191,11 +204,12 @@ fn render_protocol_checksum_table(f: &mut Frame, area: Rect, snap: &Snapshot, se
     f.render_widget(table, area);
 }
 
-fn render_attachments(f: &mut Frame, area: Rect, snap: &Snapshot) {
+fn render_attachments(f: &mut Frame, area: Rect, snap: &Snapshot, display: DisplayPrefs) {
     let header = Row::new(["Interface", "XDP Mode", "TC Ingress", "Kernel Drops"])
         .style(theme::header_style())
         .height(1);
 
+    let cf = display.number_format;
     let rows: Vec<Row> = snap
         .interfaces
         .iter()
@@ -220,11 +234,13 @@ fn render_attachments(f: &mut Frame, area: Rect, snap: &Snapshot) {
                         theme::muted_style()
                     },
                 ),
-                Cell::from(fmt_count(i.ebpf.drop_count_total)).style(if i.ebpf.drop_count_total > 0 {
-                    theme::err_style()
-                } else {
-                    theme::muted_style()
-                }),
+                Cell::from(fmt_count_mode(i.ebpf.drop_count_total, cf)).style(
+                    if i.ebpf.drop_count_total > 0 {
+                        theme::err_style()
+                    } else {
+                        theme::muted_style()
+                    },
+                ),
             ])
             .style(theme::zebra_row_style(idx))
         })
@@ -245,11 +261,12 @@ fn render_attachments(f: &mut Frame, area: Rect, snap: &Snapshot) {
     );
 }
 
-fn render_softnet(f: &mut Frame, area: Rect, snap: &Snapshot) {
+fn render_softnet(f: &mut Frame, area: Rect, snap: &Snapshot, display: DisplayPrefs) {
     let header = Row::new(["CPU", "Processed", "Dropped", "TimeSqueeze", "RPS"])
         .style(theme::header_style())
         .height(1);
 
+    let cf = display.number_format;
     let rows: Vec<Row> = snap
         .softnet
         .iter()
@@ -257,18 +274,18 @@ fn render_softnet(f: &mut Frame, area: Rect, snap: &Snapshot) {
         .map(|(idx, c)| {
             Row::new(vec![
                 Cell::from(format!("cpu{}", c.cpu)).style(theme::text_style()),
-                Cell::from(fmt_count(c.processed)),
-                Cell::from(fmt_count(c.dropped)).style(if c.dropped > 0 {
+                Cell::from(fmt_count_mode(c.processed, cf)),
+                Cell::from(fmt_count_mode(c.dropped, cf)).style(if c.dropped > 0 {
                     theme::err_style()
                 } else {
                     theme::muted_style()
                 }),
-                Cell::from(fmt_count(c.time_squeeze)).style(if c.time_squeeze > 0 {
+                Cell::from(fmt_count_mode(c.time_squeeze, cf)).style(if c.time_squeeze > 0 {
                     theme::warn_style()
                 } else {
                     theme::muted_style()
                 }),
-                Cell::from(fmt_count(c.received_rps)),
+                Cell::from(fmt_count_mode(c.received_rps, cf)),
             ])
             .style(theme::zebra_row_style(idx))
         })

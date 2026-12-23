@@ -1,4 +1,4 @@
-%{!?pkg_version:%define pkg_version 0.1.0}
+%{!?pkg_version:%define pkg_version 0.1.1}
 %{!?src_root:%define src_root .}
 
 %global debug_package %{nil}

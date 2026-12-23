@@ -1,8 +1,9 @@
 use crate::model::Snapshot;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    fmt_bps, fmt_bytes, fmt_inline_bar, fmt_pct, fmt_speed, render_braille_chart,
-    render_scrollbar, soft_bar_color, ChartSeries,
+    fmt_bytes_mode, fmt_count_mode, fmt_inline_bar, fmt_pct, fmt_rate_unit, fmt_speed,
+    render_braille_chart, render_scrollbar, soft_bar_color, ChartSeries, DisplayPrefs,
+    NumberFormat,
 };
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -16,6 +17,7 @@ pub fn render(
     snap: &Snapshot,
     selected_idx: usize,
     table_state: &mut TableState,
+    display: DisplayPrefs,
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -32,8 +34,8 @@ pub fn render(
             .constraints([Constraint::Percentage(64), Constraint::Percentage(36)])
             .split(chunks[0]);
 
-        render_comparison_card(f, top[0], iface);
-        render_utilization_card(f, top[1], iface);
+        render_comparison_card(f, top[0], iface, display);
+        render_utilization_card(f, top[1], iface, display);
 
         // Plot lowest curve first so highest curve (L1 Wire RX) always stays visible on top.
         let series = [
@@ -60,15 +62,26 @@ pub fn render(
             &series,
             snap.sample_interval_ms,
             true,
+            display,
         );
     }
 
-    render_all_iface_rates_table(f, chunks[2], snap, selected_idx, table_state);
+    render_all_iface_rates_table(f, chunks[2], snap, selected_idx, table_state, display);
 }
 
-fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::InterfaceSnapshot) {
+fn render_comparison_card(
+    f: &mut Frame,
+    area: Rect,
+    iface: &crate::model::InterfaceSnapshot,
+    display: DisplayPrefs,
+) {
     let block = theme::rounded_block(
-        format!(" Pre-NIC vs Post-NIC Rates — {} (3s smooth) ", iface.link.name),
+        format!(
+            " Pre-NIC vs Post-NIC Rates — {} (3s smooth, {}/{}) ",
+            iface.link.name,
+            display.rate_unit.short_label(),
+            display.number_format.short_label(),
+        ),
         false,
     );
     let inner = block.inner(area);
@@ -76,7 +89,15 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
 
     let r = &iface.rates;
     let base = r.l1_wire_rx_bps.max(1.0);
-    let bar_w = inner.width.saturating_sub(60).clamp(6, 22) as usize;
+    let (rw, sw) = if display.number_format == NumberFormat::Exact {
+        (14usize, 13usize)
+    } else {
+        (12usize, 10usize)
+    };
+    let bar_w = inner
+        .width
+        .saturating_sub((13 + rw * 3 + sw + 6) as u16)
+        .clamp(6, 22) as usize;
 
     let make_row = |label: &str,
                     live: f64,
@@ -96,10 +117,31 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
                 format!("{label:<13}"),
                 Style::default().fg(col).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(format!("{:>11} ", fmt_bps(live)), theme::text_style()),
-            Span::styled(format!("{:>11} ", fmt_bps(avg30)), theme::muted_style()),
-            Span::styled(format!("{:>11} ", fmt_bps(peak)), theme::muted_style()),
-            Span::styled(format!("{:>10} ", fmt_bytes(session)), theme::muted_style()),
+            Span::styled(
+                format!(
+                    "{:>rw$} ",
+                    fmt_rate_unit(live, display.rate_unit, display.number_format)
+                ),
+                theme::text_style(),
+            ),
+            Span::styled(
+                format!(
+                    "{:>rw$} ",
+                    fmt_rate_unit(avg30, display.rate_unit, display.number_format)
+                ),
+                theme::muted_style(),
+            ),
+            Span::styled(
+                format!(
+                    "{:>rw$} ",
+                    fmt_rate_unit(peak, display.rate_unit, display.number_format)
+                ),
+                theme::muted_style(),
+            ),
+            Span::styled(
+                format!("{:>sw$} ", fmt_bytes_mode(session, display.number_format)),
+                theme::muted_style(),
+            ),
             Span::styled(filled, Style::default().fg(soft_bar_color(col))),
             Span::styled(empty, Style::default().fg(Color::Rgb(50, 62, 80))),
         ])
@@ -109,7 +151,7 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
     let lines = vec![
         Line::from(Span::styled(
             format!(
-                "{:<13}{:>11} {:>11} {:>11} {:>10}  {}",
+                "{:<13}{:>rw$} {:>rw$} {:>rw$} {:>sw$}  {}",
                 "Layer", "Live (3s)", "Avg (30s)", "Peak", "Session", "Meter"
             ),
             theme::header_style(),
@@ -150,12 +192,20 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
         Line::from(vec![
             Span::styled("RX w/Err: ", theme::muted_style()),
             Span::styled(
-                fmt_bps(r.rx_with_errors_bps),
+                fmt_rate_unit(
+                    r.rx_with_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 Style::default().fg(theme::WARN_COLOR),
             ),
             Span::styled("  │ Clean: ", theme::muted_style()),
             Span::styled(
-                fmt_bps(r.rx_without_errors_bps),
+                fmt_rate_unit(
+                    r.rx_without_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 Style::default().fg(theme::RX_COLOR),
             ),
             Span::styled(
@@ -163,7 +213,7 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
                 theme::muted_style(),
             ),
             Span::styled(
-                fmt_bps(r.rx_error_bps),
+                fmt_rate_unit(r.rx_error_bps, display.rate_unit, display.number_format),
                 if r.rx_error_bps > 0.0 {
                     theme::err_style()
                 } else {
@@ -178,7 +228,11 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
             Span::styled(
                 format!(
                     "{} ({})",
-                    fmt_bps(r.framing_overhead_bps),
+                    fmt_rate_unit(
+                        r.framing_overhead_bps,
+                        display.rate_unit,
+                        display.number_format,
+                    ),
                     fmt_pct(r.framing_overhead_pct)
                 ),
                 theme::warn_style(),
@@ -187,7 +241,11 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
         Line::from(vec![
             Span::styled("Gap Wire→NIC: ", theme::muted_style()),
             Span::styled(
-                fmt_bps(r.wire_to_nic_gap_bps),
+                fmt_rate_unit(
+                    r.wire_to_nic_gap_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 if r.wire_to_nic_gap_bps > 1_000.0 {
                     theme::warn_style()
                 } else {
@@ -196,7 +254,11 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
             ),
             Span::styled("   Gap NIC→RAM: ", theme::muted_style()),
             Span::styled(
-                fmt_bps(r.nic_to_kernel_gap_bps),
+                fmt_rate_unit(
+                    r.nic_to_kernel_gap_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 if r.nic_to_kernel_gap_bps > 1_000.0 {
                     theme::err_style()
                 } else {
@@ -209,7 +271,12 @@ fn render_comparison_card(f: &mut Frame, area: Rect, iface: &crate::model::Inter
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-fn render_utilization_card(f: &mut Frame, area: Rect, iface: &crate::model::InterfaceSnapshot) {
+fn render_utilization_card(
+    f: &mut Frame,
+    area: Rect,
+    iface: &crate::model::InterfaceSnapshot,
+    display: DisplayPrefs,
+) {
     let split = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(5)])
@@ -248,9 +315,9 @@ fn render_utilization_card(f: &mut Frame, area: Rect, iface: &crate::model::Inte
     let cap = iface
         .rates
         .link_capacity_bps
-        .map(fmt_bps)
+        .map(|bps| fmt_rate_unit(bps, display.rate_unit, display.number_format))
         .unwrap_or_else(|| "Unknown".to_string());
-    let mut note = vec![
+    let note = vec![
         Line::from(vec![
             Span::styled("Capacity: ", theme::muted_style()),
             Span::styled(cap, theme::text_style()),
@@ -263,17 +330,43 @@ fn render_utilization_card(f: &mut Frame, area: Rect, iface: &crate::model::Inte
         Line::from(vec![
             Span::styled("TX (3s):  ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.l3_kernel_tx_bps),
+                fmt_rate_unit(
+                    iface.rates.l3_kernel_tx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 Style::default().fg(theme::TX_COLOR),
             ),
             Span::styled(
-                format!("  Avg: {}", fmt_bps(iface.rates.avg30_tx_bps)),
+                format!(
+                    "  Avg: {}",
+                    fmt_rate_unit(
+                        iface.rates.avg30_tx_bps,
+                        display.rate_unit,
+                        display.number_format,
+                    )
+                ),
                 theme::muted_style(),
             ),
         ]),
         Line::from(vec![
             Span::styled("TX Total: ", theme::muted_style()),
-            Span::styled(fmt_bytes(iface.rates.session_tx_bytes), theme::text_style()),
+            Span::styled(
+                fmt_bytes_mode(iface.rates.session_tx_bytes, display.number_format),
+                theme::text_style(),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("RX/TX Pkts: ", theme::muted_style()),
+            Span::styled(
+                fmt_count_mode(iface.link.stats64.rx_packets, display.number_format),
+                Style::default().fg(theme::RX_COLOR),
+            ),
+            Span::styled(" / ", theme::muted_style()),
+            Span::styled(
+                fmt_count_mode(iface.link.stats64.tx_packets, display.number_format),
+                Style::default().fg(theme::TX_COLOR),
+            ),
         ]),
         Line::from(Span::styled(
             if iface.ethtool.is_wireless {
@@ -284,9 +377,6 @@ fn render_utilization_card(f: &mut Frame, area: Rect, iface: &crate::model::Inte
             theme::muted_style(),
         )),
     ];
-    if !iface.ethtool.is_wireless {
-        note.truncate(4);
-    }
     f.render_widget(
         Paragraph::new(note).block(theme::rounded_block(" Link Info ", false)),
         split[1],
@@ -299,6 +389,7 @@ fn render_all_iface_rates_table(
     snap: &Snapshot,
     selected_idx: usize,
     table_state: &mut TableState,
+    display: DisplayPrefs,
 ) {
     let header = Row::new([
         "Interface",
@@ -333,14 +424,30 @@ fn render_all_iface_rates_table(
             Row::new(vec![
                 Cell::from(i.link.name.clone()).style(theme::text_style()),
                 Cell::from(fmt_speed(i.ethtool.speed_mbps)),
-                Cell::from(fmt_bps(i.rates.rx_with_errors_bps))
-                    .style(Style::default().fg(theme::WARN_COLOR)),
-                Cell::from(fmt_bps(i.rates.rx_without_errors_bps))
-                    .style(Style::default().fg(theme::RX_COLOR)),
+                Cell::from(fmt_rate_unit(
+                    i.rates.rx_with_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::WARN_COLOR)),
+                Cell::from(fmt_rate_unit(
+                    i.rates.rx_without_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::RX_COLOR)),
                 Cell::from(fmt_pct(i.rates.rx_clean_pct)).style(clean_style),
-                Cell::from(fmt_bps(i.rates.l1_wire_rx_bps)),
-                Cell::from(fmt_bps(i.rates.l3_kernel_rx_bps))
-                    .style(Style::default().fg(theme::TX_COLOR)),
+                Cell::from(fmt_rate_unit(
+                    i.rates.l1_wire_rx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                )),
+                Cell::from(fmt_rate_unit(
+                    i.rates.l3_kernel_rx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::TX_COLOR)),
                 Cell::from(fmt_pct(i.rates.framing_overhead_pct)),
                 Cell::from(util),
                 Cell::from(i.rates.l1_source.clone()).style(theme::muted_style()),
@@ -349,14 +456,19 @@ fn render_all_iface_rates_table(
         })
         .collect();
 
+    let rate_w = if display.number_format == NumberFormat::Exact {
+        14
+    } else {
+        12
+    };
     let widths = [
-        Constraint::Min(14),
+        Constraint::Min(12),
         Constraint::Length(6),
-        Constraint::Length(12),
-        Constraint::Length(12),
+        Constraint::Length(rate_w),
+        Constraint::Length(rate_w),
         Constraint::Length(7),
-        Constraint::Length(12),
-        Constraint::Length(12),
+        Constraint::Length(rate_w),
+        Constraint::Length(rate_w),
         Constraint::Length(7),
         Constraint::Length(7),
         Constraint::Length(20),

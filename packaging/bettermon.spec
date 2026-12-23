@@ -1,5 +1,5 @@
 Name:           bettermon
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
@@ -39,5 +39,10 @@ install -Dpm 0755 target/release/btmon %{buildroot}%{_bindir}/btmon
 %{_bindir}/btmon
 
 %changelog
+* Wed Dec 23 2026 bettermon maintainers - 0.1.1-1
+- Add live bit/byte rate unit toggle (`u` / `--unit`)
+- Add live Approx/Exact number precision mode (`n` / `--format`) across all metrics
+- Show per-interface RX and TX packet counts
+
 * Wed Dec 23 2026 bettermon maintainers - 0.1.0-1
 - Initial package release

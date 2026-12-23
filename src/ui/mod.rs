@@ -28,6 +28,7 @@ pub struct AppState {
     pub hw_table_state: TableState,
     pub errors_non_zero_only: bool,
     pub errors_selected_iface_only: bool,
+    pub display: widgets::DisplayPrefs,
     pub paused: bool,
     pub should_quit: bool,
     pub tab_areas: Vec<(Rect, usize)>,
@@ -52,6 +53,7 @@ impl Default for AppState {
             hw_table_state,
             errors_non_zero_only: true,
             errors_selected_iface_only: false,
+            display: widgets::DisplayPrefs::default(),
             paused: false,
             should_quit: false,
             tab_areas: Vec::new(),
@@ -60,6 +62,14 @@ impl Default for AppState {
 }
 
 impl AppState {
+    pub fn toggle_rate_unit(&mut self) {
+        self.display.rate_unit = self.display.rate_unit.toggle();
+    }
+
+    pub fn toggle_number_format(&mut self) {
+        self.display.number_format = self.display.number_format.toggle();
+    }
+
     pub fn next_tab(&mut self) {
         self.active_tab = (self.active_tab + 1) % TAB_TITLES.len();
     }
@@ -311,7 +321,10 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
         .split(root[0]);
 
     let err_tab_label = if snap.errors.grand_total > 0 {
-        format!(" 3 Errors ({}) ", widgets::fmt_count(snap.errors.grand_total))
+        format!(
+            " 3 Errors ({}) ",
+            widgets::fmt_count_mode(snap.errors.grand_total, state.display.number_format)
+        )
     } else {
         TAB_TITLES[2].to_string()
     };
@@ -395,6 +408,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
             snap,
             state.selected_iface,
             &mut state.iface_table_state,
+            state.display,
         ),
         1 => tabs::rates::render(
             f,
@@ -402,6 +416,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
             snap,
             state.selected_iface,
             &mut state.iface_table_state,
+            state.display,
         ),
         2 => tabs::errors::render(
             f,
@@ -411,6 +426,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
             &mut state.error_table_state,
             state.errors_non_zero_only,
             state.errors_selected_iface_only,
+            state.display,
         ),
         3 => tabs::hardware::render(
             f,
@@ -418,27 +434,37 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
             snap,
             state.selected_iface,
             &mut state.hw_table_state,
+            state.display,
         ),
-        4 => tabs::checksum::render(f, root[1], snap, state.selected_iface),
+        4 => tabs::checksum::render(f, root[1], snap, state.selected_iface, state.display),
         _ => {}
     }
 
     // Bottom minimal key-hint bar
     let extra_hint = match state.active_tab {
         2 => "  [z] Zero/All  [f] Iface/All",
-        3 => "  [j/k/PgUp/PgDn] Scroll",
-        4 => "  [r] Toggle Csum Repair",
+        4 => "  [r] Repair",
         _ => "",
     };
     let footer = Paragraph::new(Line::from(vec![
-        Span::styled(" [1-5/Tab/←→] ", theme::title_style()),
-        Span::styled("Tabs  ", theme::text_style()),
+        Span::styled(" [1-5/Tab] ", theme::title_style()),
+        Span::styled("Tabs ", theme::text_style()),
         Span::styled("[↑/↓] ", theme::title_style()),
-        Span::styled("Iface  ", theme::text_style()),
-        Span::styled("[j/k/PgUp/PgDn] ", theme::title_style()),
-        Span::styled("Scroll  ", theme::text_style()),
+        Span::styled("Iface ", theme::text_style()),
+        Span::styled("[j/k] ", theme::title_style()),
+        Span::styled("Scroll ", theme::text_style()),
+        Span::styled("[u] ", theme::title_style()),
+        Span::styled(
+            format!("Unit:{} ", state.display.rate_unit.short_label()),
+            theme::ok_style(),
+        ),
+        Span::styled("[n] ", theme::title_style()),
+        Span::styled(
+            format!("Num:{} ", state.display.number_format.short_label()),
+            theme::ok_style(),
+        ),
         Span::styled("[p] ", theme::title_style()),
-        Span::styled("Pause  ", theme::text_style()),
+        Span::styled("Pause ", theme::text_style()),
         Span::styled("[q] ", theme::title_style()),
         Span::styled("Quit", theme::text_style()),
         Span::styled(extra_hint, theme::warn_style()),
@@ -469,6 +495,11 @@ mod tests {
             carrier: Some(true),
             carrier_changes: Some(2),
             ipv4_addrs: vec!["192.168.1.42/24".into()],
+            stats64: KernelStats64 {
+                rx_packets: 1423,
+                tx_packets: 2850,
+                ..Default::default()
+            },
             ..Default::default()
         };
         wifi.ethtool.driver = "iwlwifi".into();
@@ -744,6 +775,135 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn formats_rates_in_bits_and_bytes() {
+        use widgets::{fmt_rate_unit, NumberFormat, RateUnit};
+        assert_eq!(
+            fmt_rate_unit(8_000.0, RateUnit::Bits, NumberFormat::Approx),
+            "8.0 Kbps"
+        );
+        assert_eq!(
+            fmt_rate_unit(8_192.0, RateUnit::Bits, NumberFormat::Exact),
+            "8192 bps"
+        );
+        assert_eq!(
+            fmt_rate_unit(800.0, RateUnit::Bytes, NumberFormat::Approx),
+            "100 B/s"
+        );
+        assert_eq!(
+            fmt_rate_unit(8_192.0, RateUnit::Bytes, NumberFormat::Approx),
+            "1.0 KiB/s"
+        );
+        assert_eq!(
+            fmt_rate_unit(8_192.0, RateUnit::Bytes, NumberFormat::Exact),
+            "1024 B/s"
+        );
+        assert_eq!(
+            fmt_rate_unit(8_388_608.0, RateUnit::Bytes, NumberFormat::Approx),
+            "1.00 MiB/s"
+        );
+        assert_eq!(
+            fmt_rate_unit(8_589_934_592.0, RateUnit::Bytes, NumberFormat::Approx),
+            "1.00 GiB/s"
+        );
+    }
+
+    #[test]
+    fn formats_numbers_approx_and_exact() {
+        use widgets::{
+            fmt_bytes_mode, fmt_count_mode, fmt_pps_mode, fmt_rate_mode, NumberFormat,
+        };
+        assert_eq!(fmt_count_mode(999, NumberFormat::Approx), "999");
+        assert_eq!(fmt_count_mode(1423, NumberFormat::Approx), "1.4K");
+        assert_eq!(fmt_count_mode(1423, NumberFormat::Exact), "1423");
+        assert_eq!(fmt_count_mode(1_450_000, NumberFormat::Approx), "1.45M");
+        assert_eq!(fmt_count_mode(1_450_000, NumberFormat::Exact), "1450000");
+        assert_eq!(fmt_bytes_mode(2048, NumberFormat::Approx), "2.0 KiB");
+        assert_eq!(fmt_bytes_mode(2048, NumberFormat::Exact), "2048 B");
+        assert_eq!(fmt_pps_mode(3950.0, NumberFormat::Approx), "4.0 Kpps");
+        assert_eq!(fmt_pps_mode(3950.0, NumberFormat::Exact), "3950 pps");
+        assert_eq!(fmt_rate_mode(1500.0, NumberFormat::Approx), "1.5k/s");
+        assert_eq!(fmt_rate_mode(1500.0, NumberFormat::Exact), "1500.0/s");
+    }
+
+    #[test]
+    fn renders_approx_and_exact_modes() {
+        use widgets::{DisplayPrefs, NumberFormat, RateUnit};
+        let snap = sample_snapshot();
+
+        // Bits + Approx on Overview
+        let mut terminal = Terminal::new(TestBackend::new(138, 34)).unwrap();
+        let mut state = AppState {
+            active_tab: 0,
+            display: DisplayPrefs {
+                rate_unit: RateUnit::Bits,
+                number_format: NumberFormat::Approx,
+            },
+            ..Default::default()
+        };
+        terminal.draw(|f| render(f, &mut state, &snap)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("Num:Approx"), "expected footer Num:Approx");
+        assert!(text.contains("1.4K"), "expected approx RX pkts 1.4K");
+        assert!(text.contains("Mbps"), "expected approx bit rate Mbps");
+
+        // Bits + Exact on Overview & Rates
+        for tab in [0usize, 1usize] {
+            let mut terminal = Terminal::new(TestBackend::new(138, 34)).unwrap();
+            let mut state = AppState {
+                active_tab: tab,
+                display: DisplayPrefs {
+                    rate_unit: RateUnit::Bits,
+                    number_format: NumberFormat::Exact,
+                },
+                ..Default::default()
+            };
+            terminal.draw(|f| render(f, &mut state, &snap)).unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(text.contains("Num:Exact"), "expected footer Num:Exact");
+            assert!(text.contains("1423"), "expected exact RX pkts 1423 on tab {tab}");
+            assert!(text.contains(" bps"), "expected exact bps rate on tab {tab}");
+        }
+
+        // Bytes + Exact on Overview & Rates
+        for tab in [0usize, 1usize] {
+            let mut terminal = Terminal::new(TestBackend::new(138, 34)).unwrap();
+            let mut state = AppState {
+                active_tab: tab,
+                display: DisplayPrefs {
+                    rate_unit: RateUnit::Bytes,
+                    number_format: NumberFormat::Exact,
+                },
+                ..Default::default()
+            };
+            terminal.draw(|f| render(f, &mut state, &snap)).unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(text.contains("1423"), "expected exact RX pkts 1423 on tab {tab}");
+            assert!(text.contains(" B/s"), "expected exact B/s rate on tab {tab}");
+            if tab == 1 {
+                assert!(text.contains("248500000 B"), "expected exact session bytes on Rates tab");
             }
         }
     }

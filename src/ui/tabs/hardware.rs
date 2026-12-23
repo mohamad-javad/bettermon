@@ -1,6 +1,8 @@
 use crate::model::Snapshot;
 use crate::ui::theme;
-use crate::ui::widgets::{fmt_count, fmt_rate, fmt_speed, render_scrollbar};
+use crate::ui::widgets::{
+    fmt_count_mode, fmt_rate_mode, fmt_speed, render_scrollbar, DisplayPrefs, NumberFormat,
+};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState, Wrap};
@@ -12,6 +14,7 @@ pub fn render(
     snap: &Snapshot,
     selected_idx: usize,
     table_state: &mut TableState,
+    display: DisplayPrefs,
 ) {
     let Some(iface) = snap.interfaces.get(selected_idx) else {
         f.render_widget(
@@ -220,41 +223,42 @@ pub fn render(
     );
 
     let st = &e.std_stats;
+    let cf = display.number_format;
     let std_lines = vec![
         Line::from(format!(
             "ETH_PHY  sym_err: {:<6} │ PHY rx/tx: {}/{} (err:{}/{})",
-            opt_u64(st.eth_phy_symbol_errors),
-            opt_u64(st.phydev_rx_pkts),
-            opt_u64(st.phydev_tx_pkts),
-            opt_u64(st.phydev_rx_errors),
-            opt_u64(st.phydev_tx_errors),
+            opt_u64(st.eth_phy_symbol_errors, cf),
+            opt_u64(st.phydev_rx_pkts, cf),
+            opt_u64(st.phydev_tx_pkts, cf),
+            opt_u64(st.phydev_rx_errors, cf),
+            opt_u64(st.phydev_tx_errors, cf),
         )),
         Line::from(format!(
             "ETH_MAC  fcs: {:<6} │ align: {:<5} │ int:{}/{} │ long: {}",
-            opt_u64(st.mac_fcs_errors),
-            opt_u64(st.mac_align_errors),
-            opt_u64(st.mac_rx_internal_errors),
-            opt_u64(st.mac_tx_internal_errors),
-            opt_u64(st.mac_frame_too_long),
+            opt_u64(st.mac_fcs_errors, cf),
+            opt_u64(st.mac_align_errors, cf),
+            opt_u64(st.mac_rx_internal_errors, cf),
+            opt_u64(st.mac_tx_internal_errors, cf),
+            opt_u64(st.mac_frame_too_long, cf),
         )),
         Line::from(format!(
             "RMON     under: {:<4} │ over: {:<4} │ frag: {:<4} │ jab: {}",
-            opt_u64(st.rmon_undersize),
-            opt_u64(st.rmon_oversize),
-            opt_u64(st.rmon_fragments),
-            opt_u64(st.rmon_jabbers),
+            opt_u64(st.rmon_undersize, cf),
+            opt_u64(st.rmon_oversize, cf),
+            opt_u64(st.rmon_fragments, cf),
+            opt_u64(st.rmon_jabbers, cf),
         )),
         Line::from(format!(
             "FEC      corr: {:<5} │ uncorr: {:<4} │ corr_bits: {}",
-            opt_u64(st.fec_corrected),
-            opt_u64(st.fec_uncorrected),
-            opt_u64(st.fec_corrected_bits),
+            opt_u64(st.fec_corrected, cf),
+            opt_u64(st.fec_uncorrected, cf),
+            opt_u64(st.fec_corrected_bits, cf),
         )),
         Line::from(format!(
             "PAUSE    rx: {:<7} │ tx: {:<6} │ unsup_op: {}",
-            opt_u64(st.pause_rx_frames.or(st.ctrl_rx_pause)),
-            opt_u64(st.pause_tx_frames.or(st.ctrl_tx_pause)),
-            opt_u64(st.ctrl_rx_unsupported_opcodes),
+            opt_u64(st.pause_rx_frames.or(st.ctrl_rx_pause), cf),
+            opt_u64(st.pause_tx_frames.or(st.ctrl_tx_pause), cf),
+            opt_u64(st.ctrl_rx_unsupported_opcodes, cf),
         )),
     ];
     f.render_widget(
@@ -288,12 +292,12 @@ pub fn render(
                         && *val > 0;
                 Row::new(vec![
                     Cell::from(name.clone()).style(theme::text_style()),
-                    Cell::from(fmt_count(*val)).style(if is_err {
+                    Cell::from(fmt_count_mode(*val, cf)).style(if is_err {
                         theme::err_style()
                     } else {
                         theme::muted_style()
                     }),
-                    Cell::from(fmt_rate(rate)),
+                    Cell::from(fmt_rate_mode(rate, cf)),
                 ])
                 .style(theme::zebra_row_style(i))
             })
@@ -345,8 +349,9 @@ fn non_empty(s: &str) -> &str {
     }
 }
 
-fn opt_u64(v: Option<u64>) -> String {
-    v.map(fmt_count).unwrap_or_else(|| "-".to_string())
+fn opt_u64(v: Option<u64>, cf: NumberFormat) -> String {
+    v.map(|n| fmt_count_mode(n, cf))
+        .unwrap_or_else(|| "-".to_string())
 }
 
 fn fmt_opt_bool(v: Option<bool>) -> &'static str {

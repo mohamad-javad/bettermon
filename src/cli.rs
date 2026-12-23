@@ -1,3 +1,4 @@
+use crate::ui::widgets::{NumberFormat, RateUnit};
 use clap::Parser;
 
 /// Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor.
@@ -11,6 +12,14 @@ pub struct CliArgs {
     /// Refresh interval in milliseconds
     #[arg(short = 't', long = "interval", default_value_t = 500)]
     pub interval_ms: u64,
+
+    /// Bandwidth rate display unit (bits or bytes)
+    #[arg(short = 'u', long = "unit", value_enum, default_value_t = RateUnit::Bits)]
+    pub rate_unit: RateUnit,
+
+    /// Number display precision (approx like 1.4K / 12.5 Kbps, or exact like 1423 / 12500 bps)
+    #[arg(short = 'f', long = "format", alias = "count-format", value_enum, default_value_t = NumberFormat::Approx)]
+    pub number_format: NumberFormat,
 
     /// Enable opt-in eBPF L3/L4 checksum repair (use only when intermediate devices corrupt checksums)
     #[arg(long = "repair-checksum", default_value_t = false)]

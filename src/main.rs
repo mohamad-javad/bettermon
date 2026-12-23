@@ -7,6 +7,7 @@ use bettermon::ebpf::btf::DropReasonResolver;
 use bettermon::ebpf::{EbpfEngine, EbpfRawData};
 use bettermon::metrics::MetricsEngine;
 use bettermon::model::{EbpfEngineStatus, Snapshot};
+use bettermon::ui::widgets::{fmt_count_mode, fmt_rate_unit, DisplayPrefs};
 use bettermon::ui::{self, AppState};
 use clap::Parser;
 use crossterm::event::{
@@ -248,6 +249,12 @@ fn handle_event(
                     state.paused = !state.paused;
                     let _ = cmd_tx.send(CollectorCmd::SetPaused(state.paused));
                 }
+                KeyCode::Char('u') if key.kind == KeyEventKind::Press => {
+                    state.toggle_rate_unit();
+                }
+                KeyCode::Char('n') if key.kind == KeyEventKind::Press => {
+                    state.toggle_number_format();
+                }
                 KeyCode::Char('z')
                     if state.active_tab == 2 && key.kind == KeyEventKind::Press =>
                 {
@@ -290,6 +297,11 @@ fn main() -> Result<()> {
 
     let mut rt = Runtime::new(&args);
 
+    let display = DisplayPrefs {
+        rate_unit: args.rate_unit,
+        number_format: args.number_format,
+    };
+
     // Non-interactive `--once` / `--json` mode: take 2 samples to compute live rates.
     if args.once || args.json {
         let _ = rt.sample()?;
@@ -298,7 +310,7 @@ fn main() -> Result<()> {
         if args.json {
             println!("{}", serde_json::to_string_pretty(&snap)?);
         } else {
-            print_text_summary(&snap);
+            print_text_summary(&snap, display);
         }
         return Ok(());
     }
@@ -346,7 +358,10 @@ fn main() -> Result<()> {
     let _guard = TerminalGuard;
     let mut terminal = TerminalGuard::enter()?;
 
-    let mut state = AppState::default();
+    let mut state = AppState {
+        display,
+        ..Default::default()
+    };
     let mut snap = initial_snap;
 
     if let Some(pref) = args.interface.as_deref() {
@@ -383,36 +398,40 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn print_text_summary(snap: &Snapshot) {
+fn print_text_summary(snap: &Snapshot, display: DisplayPrefs) {
     println!(
-        "btmon snapshot ({} | kernel {} | eBPF: {})",
+        "btmon snapshot ({} | kernel {} | eBPF: {} | unit: {} | mode: {})",
         snap.hostname,
         snap.kernel_release,
         if snap.ebpf_status.active {
             "ACTIVE"
         } else {
             "LIMITED"
-        }
+        },
+        display.rate_unit.short_label(),
+        display.number_format.short_label(),
     );
     println!(
         "Grand Total Errors: {} (PHY:{} NIC:{} RING:{} RAM:{} SOCK:{})",
-        snap.errors.grand_total,
-        snap.errors.total_physical_phy,
-        snap.errors.total_nic_hardware,
-        snap.errors.total_driver_ring_xdp,
-        snap.errors.total_kernel_ram,
-        snap.errors.total_socket_protocol
+        fmt_count_mode(snap.errors.grand_total, display.number_format),
+        fmt_count_mode(snap.errors.total_physical_phy, display.number_format),
+        fmt_count_mode(snap.errors.total_nic_hardware, display.number_format),
+        fmt_count_mode(snap.errors.total_driver_ring_xdp, display.number_format),
+        fmt_count_mode(snap.errors.total_kernel_ram, display.number_format),
+        fmt_count_mode(snap.errors.total_socket_protocol, display.number_format),
     );
     for i in &snap.interfaces {
         println!(
-            "  {:<16} {:<8} RX(all):{:>10.0} bps | RX(clean):{:>10.0} bps ({:.1}%) | L1:{:>10.0} bps | errs:{}",
+            "  {:<16} {:<8} RX(all):{:>14} | RX(clean):{:>14} ({:.1}%) | L1:{:>14} | RXp:{:>9} TXp:{:>9} | errs:{}",
             i.link.name,
             i.link.operstate,
-            i.rates.rx_with_errors_bps,
-            i.rates.rx_without_errors_bps,
+            fmt_rate_unit(i.rates.rx_with_errors_bps, display.rate_unit, display.number_format),
+            fmt_rate_unit(i.rates.rx_without_errors_bps, display.rate_unit, display.number_format),
             i.rates.rx_clean_pct,
-            i.rates.l1_wire_rx_bps,
-            i.total_errors
+            fmt_rate_unit(i.rates.l1_wire_rx_bps, display.rate_unit, display.number_format),
+            fmt_count_mode(i.link.stats64.rx_packets, display.number_format),
+            fmt_count_mode(i.link.stats64.tx_packets, display.number_format),
+            fmt_count_mode(i.total_errors, display.number_format),
         );
     }
 }

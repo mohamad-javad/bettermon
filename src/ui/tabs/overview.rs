@@ -1,8 +1,8 @@
 use crate::model::Snapshot;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    fmt_bps, fmt_count, fmt_pps, fmt_speed, render_braille_chart, render_pipeline,
-    render_scrollbar, ChartSeries,
+    fmt_count_mode, fmt_rate_unit, fmt_speed, render_braille_chart, render_pipeline,
+    render_scrollbar, ChartSeries, DisplayPrefs, NumberFormat,
 };
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
@@ -16,6 +16,7 @@ pub fn render(
     snap: &Snapshot,
     selected_idx: usize,
     iface_table_state: &mut TableState,
+    display: DisplayPrefs,
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -26,10 +27,10 @@ pub fn render(
         ])
         .split(area);
 
-    render_interfaces_table(f, chunks[0], snap, selected_idx, iface_table_state);
+    render_interfaces_table(f, chunks[0], snap, selected_idx, iface_table_state, display);
 
     if let Some(iface) = snap.interfaces.get(selected_idx) {
-        render_pipeline(f, chunks[1], iface);
+        render_pipeline(f, chunks[1], iface, display);
 
         let bottom = Layout::default()
             .direction(Direction::Horizontal)
@@ -54,15 +55,28 @@ pub fn render(
             bottom[0],
             format!(
                 "RX {} / TX {}  (Peak {}) │",
-                fmt_bps(iface.rates.l3_kernel_rx_bps),
-                fmt_bps(iface.rates.l3_kernel_tx_bps),
-                fmt_bps(iface.rates.peak_l3_kernel_rx_bps.max(iface.rates.peak_tx_bps))
+                fmt_rate_unit(
+                    iface.rates.l3_kernel_rx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
+                fmt_rate_unit(
+                    iface.rates.l3_kernel_tx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
+                fmt_rate_unit(
+                    iface.rates.peak_l3_kernel_rx_bps.max(iface.rates.peak_tx_bps),
+                    display.rate_unit,
+                    display.number_format,
+                )
             ),
             &series,
             snap.sample_interval_ms,
             false,
+            display,
         );
-        render_quick_summary(f, bottom[1], snap, iface);
+        render_quick_summary(f, bottom[1], snap, iface, display);
     } else {
         let empty = Paragraph::new("No network interfaces discovered.")
             .block(theme::rounded_block(" Pipeline ", false));
@@ -76,6 +90,7 @@ fn render_interfaces_table(
     snap: &Snapshot,
     selected_idx: usize,
     table_state: &mut TableState,
+    display: DisplayPrefs,
 ) {
     let header = Row::new([
         "Interface",
@@ -84,7 +99,8 @@ fn render_interfaces_table(
         "RX (All)",
         "RX (Clean)",
         "TX Rate",
-        "RX PPS",
+        "RX Pkts",
+        "TX Pkts",
         "Drops",
         "Errors",
         "eBPF",
@@ -120,19 +136,40 @@ fn render_interfaces_table(
                 Cell::from(iface.link.name.clone()).style(theme::text_style()),
                 Cell::from(state_text).style(state_style),
                 Cell::from(fmt_speed(iface.ethtool.speed_mbps)),
-                Cell::from(fmt_bps(iface.rates.rx_with_errors_bps))
-                    .style(Style::default().fg(theme::WARN_COLOR)),
-                Cell::from(fmt_bps(iface.rates.rx_without_errors_bps))
-                    .style(Style::default().fg(theme::RX_COLOR)),
-                Cell::from(fmt_bps(iface.rates.l3_kernel_tx_bps))
-                    .style(Style::default().fg(theme::TX_COLOR)),
-                Cell::from(fmt_pps(iface.rates.l3_kernel_rx_pps)),
-                Cell::from(fmt_count(drops)).style(if drops > 0 {
+                Cell::from(fmt_rate_unit(
+                    iface.rates.rx_with_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::WARN_COLOR)),
+                Cell::from(fmt_rate_unit(
+                    iface.rates.rx_without_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::RX_COLOR)),
+                Cell::from(fmt_rate_unit(
+                    iface.rates.l3_kernel_tx_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::TX_COLOR)),
+                Cell::from(fmt_count_mode(
+                    iface.link.stats64.rx_packets,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::RX_COLOR)),
+                Cell::from(fmt_count_mode(
+                    iface.link.stats64.tx_packets,
+                    display.number_format,
+                ))
+                .style(Style::default().fg(theme::TX_COLOR)),
+                Cell::from(fmt_count_mode(drops, display.number_format)).style(if drops > 0 {
                     theme::warn_style()
                 } else {
                     theme::muted_style()
                 }),
-                Cell::from(fmt_count(errs)).style(if errs > 0 {
+                Cell::from(fmt_count_mode(errs, display.number_format)).style(if errs > 0 {
                     theme::err_style()
                 } else {
                     theme::ok_style()
@@ -147,17 +184,23 @@ fn render_interfaces_table(
         })
         .collect();
 
+    let rate_w = if display.number_format == NumberFormat::Exact {
+        14
+    } else {
+        12
+    };
     let widths = [
-        Constraint::Min(14),
-        Constraint::Length(10),
-        Constraint::Length(6),
-        Constraint::Length(12),
-        Constraint::Length(12),
-        Constraint::Length(12),
-        Constraint::Length(10),
-        Constraint::Length(8),
-        Constraint::Length(8),
-        Constraint::Length(8),
+        Constraint::Min(10),
+        Constraint::Length(7),
+        Constraint::Length(5),
+        Constraint::Length(rate_w),
+        Constraint::Length(rate_w),
+        Constraint::Length(rate_w),
+        Constraint::Length(11),
+        Constraint::Length(11),
+        Constraint::Length(9),
+        Constraint::Length(9),
+        Constraint::Length(7),
     ];
 
     if snap.interfaces.is_empty() {
@@ -184,6 +227,7 @@ fn render_quick_summary(
     area: Rect,
     snap: &Snapshot,
     iface: &crate::model::InterfaceSnapshot,
+    display: DisplayPrefs,
 ) {
     let csum_bad = iface.ebpf.xdp.csum_bad_ipv4
         + iface.ebpf.tc.ipv4_bad
@@ -212,7 +256,7 @@ fn render_quick_summary(
         Line::from(vec![
             Span::styled("Total Errors (All): ", theme::muted_style()),
             Span::styled(
-                fmt_count(snap.errors.grand_total),
+                fmt_count_mode(snap.errors.grand_total, display.number_format),
                 if snap.errors.grand_total > 0 {
                     theme::err_style()
                 } else {
@@ -223,7 +267,7 @@ fn render_quick_summary(
         Line::from(vec![
             Span::styled("Selected Iface Err: ", theme::muted_style()),
             Span::styled(
-                fmt_count(iface.total_errors),
+                fmt_count_mode(iface.total_errors, display.number_format),
                 if iface.total_errors > 0 {
                     theme::err_style()
                 } else {
@@ -232,9 +276,25 @@ fn render_quick_summary(
             ),
         ]),
         Line::from(vec![
+            Span::styled("RX / TX Pkts:       ", theme::muted_style()),
+            Span::styled(
+                fmt_count_mode(iface.link.stats64.rx_packets, display.number_format),
+                Style::default().fg(theme::RX_COLOR),
+            ),
+            Span::styled(" / ", theme::muted_style()),
+            Span::styled(
+                fmt_count_mode(iface.link.stats64.tx_packets, display.number_format),
+                Style::default().fg(theme::TX_COLOR),
+            ),
+        ]),
+        Line::from(vec![
             Span::styled("Checksum Bad/Fixed: ", theme::muted_style()),
             Span::styled(
-                format!("{csum_bad} / {csum_fixed}"),
+                format!(
+                    "{} / {}",
+                    fmt_count_mode(csum_bad, display.number_format),
+                    fmt_count_mode(csum_fixed, display.number_format),
+                ),
                 if csum_bad > 0 {
                     theme::warn_style()
                 } else {
@@ -258,12 +318,20 @@ fn render_quick_summary(
         Line::from(vec![
             Span::styled("RX All/Clean: ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.rx_with_errors_bps),
+                fmt_rate_unit(
+                    iface.rates.rx_with_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 Style::default().fg(theme::WARN_COLOR),
             ),
             Span::styled(" / ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.rx_without_errors_bps),
+                fmt_rate_unit(
+                    iface.rates.rx_without_errors_bps,
+                    display.rate_unit,
+                    display.number_format,
+                ),
                 Style::default().fg(theme::RX_COLOR),
             ),
         ]),

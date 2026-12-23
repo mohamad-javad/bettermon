@@ -21,7 +21,8 @@
   3. **Level 3 — Kernel RAM (`sk_buff`) & Sockets:** eBPF TC ingress L3/L4 checksum verification (with opt-in repair), `tp_btf/netif_receive_skb`, `tp_btf/net_dev_xmit`, `tp_btf/kfree_skb` with **dynamic `/sys/kernel/btf/vmlinux` `skb_drop_reason` decoding**, plus `/proc/net/snmp` & `/proc/net/netstat`.
 - **Smooth, Accurate Rate Comparisons (With & Without Errors)**
   - **3-second sliding-window live rates**, **30-second averages**, **session peaks**, and **cumulative session bytes** across `L1 Wire/PHY`, `L2 XDP Entry`, `L3 Kernel RX`, and `L4 Goodput`.
-  - Per-interface **Total Incoming Data Rate WITH Errors (`RX w/Err`) vs WITHOUT Errors (`RX Clean`)** with **Clean %** and error bps.
+  - Per-interface **Total Incoming Data Rate WITH Errors (`RX w/Err`) vs WITHOUT Errors (`RX Clean`)** with **Clean %**, error bps, and **RX/TX packet counts**.
+  - Live **Bit vs Byte** rate unit toggle (`u` / `--unit`) and **Approx vs Exact** precision mode (`n` / `--format`) applied consistently across every rate, byte total, packet count, and error counter.
   - Pre-NIC vs post-NIC framing overhead (`+24B/pkt` IEEE 802.3 Ethernet / `+36B/pkt` 802.11 Wi-Fi) and real link utilization % (including Wi-Fi via `nl80211`).
 - **Detailed Error Analytics With Plain-English Explanations**
   - Unified grand total, per-level subtotals, per-protocol pills, and per-interface totals.
@@ -87,14 +88,14 @@ Download the latest `.deb`, `.rpm`, or `.tar.gz` from the [Releases](https://git
 
 ```bash
 # Ubuntu 24.04+ / Debian 13+ (requires libbpf1, glibc >= 2.39)
-sudo apt install ./bettermon_0.1.0_amd64.deb
+sudo apt install ./bettermon_0.1.1_amd64.deb
 
 # Fedora (requires libbpf)
-sudo dnf install ./bettermon-0.1.0-1.fc*.x86_64.rpm
+sudo dnf install ./bettermon-0.1.1-1.fc*.x86_64.rpm
 
 # Portable tarball
-tar -xzf bettermon-v0.1.0-linux-x86_64.tar.gz
-sudo install -m 0755 bettermon-v0.1.0-linux-x86_64/btmon /usr/local/bin/btmon
+tar -xzf bettermon-v0.1.1-linux-x86_64.tar.gz
+sudo install -m 0755 bettermon-v0.1.1-linux-x86_64/btmon /usr/local/bin/btmon
 ```
 
 ### From crates.io
@@ -138,6 +139,8 @@ sudo ./target/release/btmon --once --json --interval 500
 | `z` (Errors tab) | Toggle `Non-Zero Only` vs `All Counters` |
 | `f` (Errors tab) | Toggle `Selected Interface` vs `All Interfaces` |
 | `r` (Checksum tab) | Toggle opt-in eBPF L3/L4 checksum repair (default: **OFF**) |
+| `u` | Toggle rate unit (`bit`: bps/Kbps/Mbps vs `byte`: B/s, KiB/s, MiB/s) |
+| `n` | Toggle number format (`Approx`: `1.4K` / `Mbps` vs `Exact`: `1423` / `bps` / `B/s`) |
 | `p` | Pause / Resume updates |
 | `q` / `Esc` / `Ctrl+C` | Quit cleanly (all XDP/TC probes detach automatically) |
 
@@ -146,12 +149,14 @@ sudo ./target/release/btmon --once --json --interval 500
 ## CLI Flags
 
 ```text
--i, --interface <NAME>   Pre-select an interface (e.g., eth0, wlp2s0)
--t, --interval <MS>      Refresh interval in milliseconds [default: 500]
-    --repair-checksum    Enable opt-in eBPF L3/L4 checksum repair on startup
-    --no-ebpf            Disable eBPF probes (rtnetlink + ethtool + nl80211 + procfs only)
-    --once               Capture one rate-computed snapshot (2 samples) and exit
-    --json               Output snapshot as JSON (implies --once)
+-i, --interface <NAME>     Pre-select an interface (e.g., eth0, wlp2s0)
+-t, --interval <MS>        Refresh interval in milliseconds [default: 500]
+-u, --unit <UNIT>          Rate display unit: bits or bytes [default: bits]
+-f, --format <FORMAT>      Number precision: approx or exact [default: approx]
+    --repair-checksum      Enable opt-in eBPF L3/L4 checksum repair on startup
+    --no-ebpf              Disable eBPF probes (rtnetlink + ethtool + nl80211 + procfs only)
+    --once                 Capture one rate-computed snapshot (2 samples) and exit
+    --json                 Output snapshot as JSON (implies --once)
 ```
 
 > **Safety Warning on `--repair-checksum`:** Internet checksums detect corruption and **cannot** reconstruct damaged bits. Enable repair only when troubleshooting a faulty virtual driver or middlebox emitting valid payloads with stale/incorrect checksums — never to hide bad cabling or hardware errors.

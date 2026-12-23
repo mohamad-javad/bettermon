@@ -8,6 +8,58 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum RateUnit {
+    #[default]
+    Bits,
+    Bytes,
+}
+
+impl RateUnit {
+    pub fn toggle(self) -> Self {
+        match self {
+            RateUnit::Bits => RateUnit::Bytes,
+            RateUnit::Bytes => RateUnit::Bits,
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            RateUnit::Bits => "bit",
+            RateUnit::Bytes => "byte",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum NumberFormat {
+    #[default]
+    Approx,
+    Exact,
+}
+
+impl NumberFormat {
+    pub fn toggle(self) -> Self {
+        match self {
+            NumberFormat::Approx => NumberFormat::Exact,
+            NumberFormat::Exact => NumberFormat::Approx,
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            NumberFormat::Approx => "Approx",
+            NumberFormat::Exact => "Exact",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DisplayPrefs {
+    pub rate_unit: RateUnit,
+    pub number_format: NumberFormat,
+}
+
 pub fn fmt_bps(bps: f64) -> String {
     if bps >= 1_000_000_000.0 {
         format!("{:.2} Gbps", bps / 1_000_000_000.0)
@@ -17,6 +69,29 @@ pub fn fmt_bps(bps: f64) -> String {
         format!("{:.1} Kbps", bps / 1_000.0)
     } else {
         format!("{:.0} bps", bps)
+    }
+}
+
+pub fn fmt_rate_unit(bps: f64, unit: RateUnit, fmt: NumberFormat) -> String {
+    let non_neg = bps.max(0.0);
+    match (unit, fmt) {
+        (RateUnit::Bits, NumberFormat::Approx) => fmt_bps(non_neg),
+        (RateUnit::Bits, NumberFormat::Exact) => format!("{} bps", non_neg.round() as u64),
+        (RateUnit::Bytes, NumberFormat::Approx) => {
+            let bytes_per_sec = non_neg / 8.0;
+            if bytes_per_sec >= 1_073_741_824.0 {
+                format!("{:.2} GiB/s", bytes_per_sec / 1_073_741_824.0)
+            } else if bytes_per_sec >= 1_048_576.0 {
+                format!("{:.2} MiB/s", bytes_per_sec / 1_048_576.0)
+            } else if bytes_per_sec >= 1_024.0 {
+                format!("{:.1} KiB/s", bytes_per_sec / 1_024.0)
+            } else {
+                format!("{:.0} B/s", bytes_per_sec)
+            }
+        }
+        (RateUnit::Bytes, NumberFormat::Exact) => {
+            format!("{} B/s", (non_neg / 8.0).round() as u64)
+        }
     }
 }
 
@@ -33,6 +108,13 @@ pub fn fmt_bytes(bytes: u64) -> String {
     }
 }
 
+pub fn fmt_bytes_mode(bytes: u64, fmt: NumberFormat) -> String {
+    match fmt {
+        NumberFormat::Approx => fmt_bytes(bytes),
+        NumberFormat::Exact => format!("{bytes} B"),
+    }
+}
+
 pub fn fmt_pps(pps: f64) -> String {
     if pps >= 1_000_000.0 {
         format!("{:.2} Mpps", pps / 1_000_000.0)
@@ -40,6 +122,13 @@ pub fn fmt_pps(pps: f64) -> String {
         format!("{:.1} Kpps", pps / 1_000.0)
     } else {
         format!("{:.0} pps", pps)
+    }
+}
+
+pub fn fmt_pps_mode(pps: f64, fmt: NumberFormat) -> String {
+    match fmt {
+        NumberFormat::Approx => fmt_pps(pps),
+        NumberFormat::Exact => format!("{} pps", pps.max(0.0).round() as u64),
     }
 }
 
@@ -53,15 +142,35 @@ pub fn fmt_rate(rate: f64) -> String {
     }
 }
 
+pub fn fmt_rate_mode(rate: f64, fmt: NumberFormat) -> String {
+    match fmt {
+        NumberFormat::Approx => fmt_rate(rate),
+        NumberFormat::Exact => {
+            if rate >= 0.05 {
+                format!("{rate:.1}/s")
+            } else {
+                "0/s".to_string()
+            }
+        }
+    }
+}
+
 pub fn fmt_count(n: u64) -> String {
     if n >= 1_000_000_000 {
         format!("{:.2}G", n as f64 / 1_000_000_000.0)
     } else if n >= 1_000_000 {
         format!("{:.2}M", n as f64 / 1_000_000.0)
-    } else if n >= 10_000 {
+    } else if n >= 1_000 {
         format!("{:.1}K", n as f64 / 1_000.0)
     } else {
         n.to_string()
+    }
+}
+
+pub fn fmt_count_mode(n: u64, mode: NumberFormat) -> String {
+    match mode {
+        NumberFormat::Approx => fmt_count(n),
+        NumberFormat::Exact => n.to_string(),
     }
 }
 
@@ -133,7 +242,7 @@ pub fn protocol_style(proto: Protocol) -> Style {
 
 /// Renders the visual 3-level packet tracking pipeline with rounded stage cards:
 /// `[1. Wire / PHY (Pre-NIC)] ══► [2. NIC / Ring / XDP] ══► [3. Kernel RAM (sk_buff)]`
-pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
+pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot, prefs: DisplayPrefs) {
     let outer = theme::rounded_block(
         format!(" 3-Level Receive Pipeline — {} ", iface.link.name),
         false,
@@ -175,7 +284,7 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
             s1_dot,
             Span::styled("Rate ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.l1_wire_rx_bps),
+                fmt_rate_unit(iface.rates.l1_wire_rx_bps, prefs.rate_unit, prefs.number_format),
                 Style::default()
                     .fg(theme::RX_COLOR)
                     .add_modifier(Modifier::BOLD),
@@ -183,13 +292,16 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
         ]),
         Line::from(vec![
             Span::styled("Pkts ", theme::muted_style()),
-            Span::styled(fmt_pps(iface.rates.l1_wire_rx_pps), theme::text_style()),
+            Span::styled(
+                fmt_pps_mode(iface.rates.l1_wire_rx_pps, prefs.number_format),
+                theme::text_style(),
+            ),
             Span::styled(format!("  {}", iface.rates.l1_source), theme::muted_style()),
         ]),
         Line::from(vec![
             Span::styled("PHY/FCS Err ", theme::muted_style()),
             Span::styled(
-                fmt_count(l1_errs),
+                fmt_count_mode(l1_errs, prefs.number_format),
                 if l1_errs > 0 {
                     theme::err_style()
                 } else {
@@ -214,7 +326,7 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
             s2_dot,
             Span::styled("Rate ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.l2_xdp_rx_bps),
+                fmt_rate_unit(iface.rates.l2_xdp_rx_bps, prefs.rate_unit, prefs.number_format),
                 Style::default()
                     .fg(theme::ACCENT)
                     .add_modifier(Modifier::BOLD),
@@ -222,7 +334,10 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
         ]),
         Line::from(vec![
             Span::styled("Pkts ", theme::muted_style()),
-            Span::styled(fmt_pps(iface.rates.l2_xdp_rx_pps), theme::text_style()),
+            Span::styled(
+                fmt_pps_mode(iface.rates.l2_xdp_rx_pps, prefs.number_format),
+                theme::text_style(),
+            ),
             Span::styled("  XDP ", theme::muted_style()),
             Span::styled(
                 iface.ebpf.xdp_mode.clone(),
@@ -236,7 +351,7 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
         Line::from(vec![
             Span::styled("Drops/Miss  ", theme::muted_style()),
             Span::styled(
-                fmt_count(l2_errs),
+                fmt_count_mode(l2_errs, prefs.number_format),
                 if l2_errs > 0 {
                     theme::warn_style()
                 } else {
@@ -261,7 +376,7 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
             s3_dot,
             Span::styled("Rate ", theme::muted_style()),
             Span::styled(
-                fmt_bps(iface.rates.l3_kernel_rx_bps),
+                fmt_rate_unit(iface.rates.l3_kernel_rx_bps, prefs.rate_unit, prefs.number_format),
                 Style::default()
                     .fg(theme::TX_COLOR)
                     .add_modifier(Modifier::BOLD),
@@ -269,12 +384,15 @@ pub fn render_pipeline(f: &mut Frame, area: Rect, iface: &InterfaceSnapshot) {
         ]),
         Line::from(vec![
             Span::styled("Goodput ", theme::muted_style()),
-            Span::styled(fmt_bps(iface.rates.l4_goodput_rx_bps), theme::text_style()),
+            Span::styled(
+                fmt_rate_unit(iface.rates.l4_goodput_rx_bps, prefs.rate_unit, prefs.number_format),
+                theme::text_style(),
+            ),
         ]),
         Line::from(vec![
             Span::styled("Drop/Csum   ", theme::muted_style()),
             Span::styled(
-                fmt_count(l3_errs),
+                fmt_count_mode(l3_errs, prefs.number_format),
                 if l3_errs > 0 {
                     theme::err_style()
                 } else {
@@ -463,30 +581,53 @@ pub struct ChartSeries<'a> {
     pub color: Color,
 }
 
-/// Rounds chart Y-axis maximum up to a clean readable ceiling.
-fn nice_ceil_bps(val: f64) -> f64 {
-    let min_floor = 1_000.0; // 1 Kbps floor so flat zero sits cleanly on bottom axis
-    if val <= min_floor {
-        return min_floor;
-    }
-    let target = val * 1.15;
-    let exp = target.log10().floor();
-    let base = 10f64.powf(exp);
-    let frac = target / base;
-    let nice = if frac <= 1.0 {
-        1.0
-    } else if frac <= 2.0 {
-        2.0
-    } else if frac <= 2.5 {
-        2.5
-    } else if frac <= 5.0 {
-        5.0
-    } else if frac <= 7.5 {
-        7.5
-    } else {
-        10.0
+/// Rounds chart Y-axis maximum up to a clean readable ceiling in the selected unit.
+fn nice_ceil_bps(val: f64, unit: RateUnit) -> f64 {
+    let round_nice = |target: f64| -> f64 {
+        let exp = target.log10().floor();
+        let base = 10f64.powf(exp);
+        let frac = target / base;
+        let nice = if frac <= 1.0 {
+            1.0
+        } else if frac <= 2.0 {
+            2.0
+        } else if frac <= 2.5 {
+            2.5
+        } else if frac <= 5.0 {
+            5.0
+        } else if frac <= 7.5 {
+            7.5
+        } else {
+            10.0
+        };
+        nice * base
     };
-    nice * base
+
+    match unit {
+        RateUnit::Bits => {
+            let min_floor = 1_000.0; // 1 Kbps floor so flat zero sits cleanly on bottom axis
+            if val <= min_floor {
+                return min_floor;
+            }
+            round_nice(val * 1.15)
+        }
+        RateUnit::Bytes => {
+            let bytes_per_sec = val / 8.0;
+            let min_floor = 1_024.0; // 1 KiB/s floor
+            if bytes_per_sec <= min_floor {
+                return min_floor * 8.0;
+            }
+            let target = bytes_per_sec * 1.15;
+            let scale = if target >= 1_073_741_824.0 {
+                1_073_741_824.0
+            } else if target >= 1_048_576.0 {
+                1_048_576.0
+            } else {
+                1_024.0
+            };
+            round_nice(target / scale) * scale * 8.0
+        }
+    }
 }
 
 /// Braille bit mapping matching Unicode U+2800..U+28FF for `(col 0..=1, row 0..=3)`.
@@ -535,7 +676,8 @@ fn series_marker_glyph(si: usize, total: usize) -> char {
 /// - lighter single `•` connector only when a spike jumps > 1 full row
 /// - soft Braille checkerboard area fill under the primary (last) series
 /// - subtle horizontal reference gridlines at 0% / 50% / 100%
-/// - auto-scaled Y-axis bps labels, time X-axis labels, and matching glyph legend in top border.
+/// - auto-scaled Y-axis rate labels (bit/byte & approx/exact), time X-axis labels, and matching glyph legend in top border.
+#[allow(clippy::too_many_arguments)]
 pub fn render_braille_chart(
     f: &mut Frame,
     area: Rect,
@@ -543,6 +685,7 @@ pub fn render_braille_chart(
     series: &[ChartSeries<'_>],
     sample_interval_ms: u64,
     active: bool,
+    prefs: DisplayPrefs,
 ) {
     let max_len = series.iter().map(|s| s.data.len()).max().unwrap_or(0);
     let peak = series
@@ -550,8 +693,10 @@ pub fn render_braille_chart(
         .flat_map(|s| s.data.iter().copied())
         .max()
         .unwrap_or(0) as f64;
-    let y_max = nice_ceil_bps(peak);
+    let y_max = nice_ceil_bps(peak, prefs.rate_unit);
     let y_mid = y_max / 2.0;
+    let y_max_lbl = fmt_rate_unit(y_max, prefs.rate_unit, prefs.number_format);
+    let y_mid_lbl = fmt_rate_unit(y_mid, prefs.rate_unit, prefs.number_format);
 
     // Inline legend in block title showing each series' exact distinct marker shape.
     let num_series = series.len();
@@ -588,7 +733,8 @@ pub fn render_braille_chart(
         return;
     }
 
-    let y_label_w = 11u16.min(inner.width / 3);
+    let needed_w = (y_max_lbl.chars().count().max(y_mid_lbl.chars().count()) as u16).max(12);
+    let y_label_w = needed_w.min(inner.width / 3);
     let plot_w = inner.width.saturating_sub(y_label_w + 1) as usize;
     let plot_h = inner.height.saturating_sub(1) as usize; // reserve bottom row for X-axis labels
     if plot_w < 4 || plot_h < 2 {
@@ -770,11 +916,11 @@ pub fn render_braille_chart(
     for row in 0..plot_h {
         let screen_y = plot_y0 + row as u16;
         let y_lbl = if row == 0 {
-            Some(fmt_bps(y_max))
+            Some(y_max_lbl.as_str())
         } else if row == plot_h / 2 {
-            Some(fmt_bps(y_mid))
+            Some(y_mid_lbl.as_str())
         } else if row + 1 == plot_h {
-            Some("0".to_string())
+            Some("0")
         } else {
             None
         };

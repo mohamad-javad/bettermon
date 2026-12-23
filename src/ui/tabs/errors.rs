@@ -1,8 +1,8 @@
 use crate::model::{ErrorEntry, Protocol, Snapshot};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    fmt_bytes, fmt_count, fmt_pct, fmt_rate, level_style, protocol_style, render_kpi_card,
-    render_scrollbar,
+    fmt_bytes_mode, fmt_count_mode, fmt_pct, fmt_rate_mode, level_style, protocol_style,
+    render_kpi_card, render_scrollbar, DisplayPrefs,
 };
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -18,6 +18,7 @@ pub fn render(
     table_state: &mut TableState,
     non_zero_only: bool,
     selected_iface_only: bool,
+    display: DisplayPrefs,
 ) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -56,8 +57,8 @@ pub fn render(
         f,
         kpis[0],
         "GRAND TOTAL",
-        fmt_count(s.grand_total),
-        Some(fmt_rate(s.grand_rate_per_sec)),
+        fmt_count_mode(s.grand_total, display.number_format),
+        Some(fmt_rate_mode(s.grand_rate_per_sec, display.number_format)),
         if s.grand_total > 0 {
             theme::err_style()
         } else {
@@ -68,7 +69,7 @@ pub fn render(
         f,
         kpis[1],
         "L1 PHY",
-        fmt_count(s.total_physical_phy),
+        fmt_count_mode(s.total_physical_phy, display.number_format),
         share_sub(s.total_physical_phy),
         if s.total_physical_phy > 0 {
             theme::err_style()
@@ -80,7 +81,7 @@ pub fn render(
         f,
         kpis[2],
         "L1/2 NIC HW",
-        fmt_count(s.total_nic_hardware),
+        fmt_count_mode(s.total_nic_hardware, display.number_format),
         share_sub(s.total_nic_hardware),
         if s.total_nic_hardware > 0 {
             theme::err_style()
@@ -92,7 +93,7 @@ pub fn render(
         f,
         kpis[3],
         "L2 RING/XDP",
-        fmt_count(s.total_driver_ring_xdp),
+        fmt_count_mode(s.total_driver_ring_xdp, display.number_format),
         share_sub(s.total_driver_ring_xdp),
         if s.total_driver_ring_xdp > 0 {
             theme::warn_style()
@@ -104,7 +105,7 @@ pub fn render(
         f,
         kpis[4],
         "L3 KERNEL RAM",
-        fmt_count(s.total_kernel_ram),
+        fmt_count_mode(s.total_kernel_ram, display.number_format),
         share_sub(s.total_kernel_ram),
         if s.total_kernel_ram > 0 {
             theme::secondary_title_style()
@@ -116,7 +117,7 @@ pub fn render(
         f,
         kpis[5],
         "L4 SOCKET",
-        fmt_count(s.total_socket_protocol),
+        fmt_count_mode(s.total_socket_protocol, display.number_format),
         share_sub(s.total_socket_protocol),
         if s.total_socket_protocol > 0 {
             theme::warn_style()
@@ -149,7 +150,7 @@ pub fn render(
                 protocol_style(p).add_modifier(ratatui::style::Modifier::BOLD),
             ));
             proto_spans.push(Span::styled(
-                format!("{}  ", fmt_count(count)),
+                format!("{}  ", fmt_count_mode(count, display.number_format)),
                 theme::text_style(),
             ));
         }
@@ -229,8 +230,8 @@ pub fn render(
                     Cell::from(e.level.short_label()).style(level_style(e.level)),
                     Cell::from(e.protocol.label()).style(protocol_style(e.protocol)),
                     Cell::from(e.error_type.clone()).style(theme::text_style()),
-                    Cell::from(fmt_count(e.count)).style(c_style),
-                    Cell::from(fmt_rate(e.rate_per_sec)),
+                    Cell::from(fmt_count_mode(e.count, display.number_format)).style(c_style),
+                    Cell::from(fmt_rate_mode(e.rate_per_sec, display.number_format)),
                     Cell::from(share).style(theme::muted_style()),
                     Cell::from(e.description.clone()).style(theme::muted_style()),
                 ])
@@ -244,10 +245,10 @@ pub fn render(
         Constraint::Length(9),
         Constraint::Length(7),
         Constraint::Length(22),
-        Constraint::Length(8),
+        Constraint::Length(10),
         Constraint::Length(8),
         Constraint::Length(7),
-        Constraint::Min(24),
+        Constraint::Min(22),
     ];
 
     let title = format!(
@@ -307,13 +308,22 @@ pub fn render(
             ]),
             Line::from(vec![
                 Span::styled("Count: ", theme::muted_style()),
-                Span::styled(format!("{}", e.count), theme::text_style()),
+                Span::styled(
+                    fmt_count_mode(e.count, display.number_format),
+                    theme::text_style(),
+                ),
                 Span::styled("   Share: ", theme::muted_style()),
                 Span::styled(fmt_pct(share), theme::title_style()),
                 Span::styled("   Rate: ", theme::muted_style()),
-                Span::styled(fmt_rate(e.rate_per_sec), theme::text_style()),
+                Span::styled(
+                    fmt_rate_mode(e.rate_per_sec, display.number_format),
+                    theme::text_style(),
+                ),
                 Span::styled("   Bytes Lost: ", theme::muted_style()),
-                Span::styled(fmt_bytes(e.bytes), theme::text_style()),
+                Span::styled(
+                    fmt_bytes_mode(e.bytes, display.number_format),
+                    theme::text_style(),
+                ),
             ]),
             Line::from(vec![
                 Span::styled("Meaning: ", theme::title_style()),
