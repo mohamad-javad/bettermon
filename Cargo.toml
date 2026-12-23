@@ -1,0 +1,32 @@
+[package]
+name = "bettermon"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)"
+repository = "https://github.com/mohamad-javad/bettermon"
+readme = "README.md"
+keywords = ["network", "monitor", "tui", "ebpf", "ethtool"]
+categories = ["command-line-utilities", "network-programming"]
+
+[[bin]]
+name = "btmon"
+path = "src/main.rs"
+
+[lib]
+name = "bettermon"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+libc = "0.2"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

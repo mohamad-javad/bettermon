@@ -1,0 +1,43 @@
+Name:           bettermon
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
+
+License:        MIT OR Apache-2.0
+URL:            https://github.com/mohamad-javad/bettermon
+Source0:        https://github.com/mohamad-javad/bettermon/archive/refs/tags/v%{version}.tar.gz
+
+BuildRequires:  cargo
+BuildRequires:  clang
+BuildRequires:  elfutils-libelf-devel
+BuildRequires:  libbpf-devel
+BuildRequires:  pkgconf-pkg-config
+BuildRequires:  rust >= 1.78
+BuildRequires:  zlib-devel
+
+Requires:       libbpf
+
+%description
+bettermon (executable: btmon) monitors Linux network traffic across three
+architectural levels: pre-RAM physical/MAC hardware via ethtool Generic Netlink
+and SIOCETHTOOL ioctls, driver/ring entry via eBPF XDP, and kernel RAM (sk_buff)
+via eBPF TC and tp_btf tracepoints including dynamic BTF skb_drop_reason
+attribution and optional high-rate checksum verification/repair.
+
+%prep
+%autosetup -p1
+
+%build
+cargo build --release --locked
+
+%install
+install -Dpm 0755 target/release/btmon %{buildroot}%{_bindir}/btmon
+
+%files
+%license LICENSE-MIT LICENSE-APACHE
+%doc README.md docs/ARCHITECTURE.md
+%{_bindir}/btmon
+
+%changelog
+* Wed Dec 23 2026 bettermon maintainers - 0.1.0-1
+- Initial package release
