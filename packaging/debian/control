@@ -21,7 +21,7 @@ Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Recommends: ethtool, iproute2
 Description: Three-level Linux network packet, PHY/MAC, error, and checksum monitor
- bettermon (executable: btmon) monitors Linux network traffic across three
+ bettermon (alias: btrmon) monitors Linux network traffic across three
  architectural levels: pre-RAM physical/MAC hardware via ethtool Generic Netlink
  and SIOCETHTOOL ioctls, driver/ring entry via eBPF XDP, and kernel RAM
  (sk_buff) via eBPF TC and tp_btf tracepoints including dynamic BTF

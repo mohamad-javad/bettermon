@@ -1,4 +1,4 @@
-# bettermon (`btmon`)
+# bettermon (`btrmon`)
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![CI](https://github.com/mohamad-javad/bettermon/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamad-javad/bettermon/actions/workflows/ci.yml)
@@ -7,7 +7,7 @@
 
 **A fast, modern, zero-clutter 3-level Linux network monitor written in Rust + CO-RE eBPF.**
 
-`btmon` combines what you normally juggle across `ip`, `bmon`, `ethtool`, `iw`, and `dropwatch` into a single responsive 5-tab terminal UI — tracking every interface from the physical wire/PHY, through DMA rings & XDP, all the way into kernel RAM (`sk_buff`) and sockets.
+`bettermon` (short alias: `btrmon`) combines what you normally juggle across `ip`, `bmon`, `ethtool`, `iw`, and `dropwatch` into a single responsive 5-tab terminal UI — tracking every interface from the physical wire/PHY, through DMA rings & XDP, all the way into kernel RAM (`sk_buff`) and sockets.
 
 ![bettermon Overview tab](docs/screenshots/overview.png)
 
@@ -48,7 +48,7 @@
 
 ## Comparison With Existing Tools
 
-| Feature | `btmon` | `bmon` | `ethtool` | `ip -s link` | `iftop` |
+| Feature | `bettermon` | `bmon` | `ethtool` | `ip -s link` | `iftop` |
 |---|:---:|:---:|:---:|:---:|:---:|
 | Live all-interface RX/TX dashboard | ✅ | ✅ | ❌ | ❌ | Single iface |
 | L1 Wire vs L2 XDP vs L3 Kernel vs L4 Goodput | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -88,14 +88,15 @@ Download the latest `.deb`, `.rpm`, or `.tar.gz` from the [Releases](https://git
 
 ```bash
 # Ubuntu 24.04+ / Debian 13+ (requires libbpf1, glibc >= 2.39)
-sudo apt install ./bettermon_0.1.1_amd64.deb
+sudo apt install ./bettermon_0.1.2_amd64.deb
 
 # Fedora (requires libbpf)
-sudo dnf install ./bettermon-0.1.1-1.fc*.x86_64.rpm
+sudo dnf install ./bettermon-0.1.2-1.fc*.x86_64.rpm
 
 # Portable tarball
-tar -xzf bettermon-v0.1.1-linux-x86_64.tar.gz
-sudo install -m 0755 bettermon-v0.1.1-linux-x86_64/btmon /usr/local/bin/btmon
+tar -xzf bettermon-v0.1.2-linux-x86_64.tar.gz
+sudo install -m 0755 bettermon-v0.1.2-linux-x86_64/bettermon /usr/local/bin/bettermon
+sudo ln -sf bettermon /usr/local/bin/btrmon
 ```
 
 ### From crates.io
@@ -118,13 +119,14 @@ cd bettermon
 cargo build --release
 
 # Recommended: run with sudo for full eBPF (XDP + TC + kfree_skb) visibility
-sudo ./target/release/btmon
+sudo ./target/release/bettermon
+# (After installing .deb/.rpm, run `sudo bettermon` or the short alias `sudo btrmon`)
 
 # Without root (rtnetlink + ethtool + nl80211 + procfs still work)
-./target/release/btmon
+./target/release/bettermon
 
 # One-shot JSON snapshot for scripts/monitoring
-sudo ./target/release/btmon --once --json --interval 500
+sudo ./target/release/bettermon --once --json --interval 500
 ```
 
 ---

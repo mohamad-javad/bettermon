@@ -375,7 +375,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(theme::border_style())
-                .title(Span::styled(" ◆ btmon (bettermon) ", theme::title_style())),
+                .title(Span::styled(" ◆ bettermon (btrmon) ", theme::title_style())),
         );
     f.render_widget(tabs, header_chunks[0]);
 
@@ -765,7 +765,7 @@ mod tests {
                     let buf = terminal.backend().buffer();
                     let text: String = buf.content().iter().map(|c| c.symbol()).collect();
                     assert!(
-                        text.contains("btmon"),
+                        text.contains("bettermon"),
                         "header missing on tab {tab} ({w}x{h})"
                     );
                     if tab == 2 && s.errors.grand_total > 0 {

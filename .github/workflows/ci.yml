@@ -32,7 +32,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Smoke test CLI JSON output
-        run: ./target/release/btmon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null
+        run: ./target/release/bettermon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null
 
   fedora:
     runs-on: ubuntu-24.04
@@ -51,4 +51,4 @@ jobs:
         run: cargo build --release --locked
 
       - name: Smoke test CLI JSON output
-        run: ./target/release/btmon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null
+        run: ./target/release/bettermon --once --json --interval 200 --no-ebpf | python3 -m json.tool > /dev/null

@@ -3,7 +3,7 @@ use clap::Parser;
 
 /// Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor.
 #[derive(Debug, Clone, Parser)]
-#[command(name = "btmon", version, about = "bettermon (btmon) — 3-level Linux network monitor with eBPF & ethtool")]
+#[command(name = "bettermon", version, about = "bettermon (alias: btrmon) — 3-level Linux network monitor with eBPF & ethtool")]
 pub struct CliArgs {
     /// Pre-select an interface by name (e.g., eth0, wlp2s0)
     #[arg(short = 'i', long = "interface")]

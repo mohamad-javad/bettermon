@@ -12,7 +12,8 @@ override_dh_auto_test:
 	cargo test --locked
 
 override_dh_auto_install:
-	install -Dpm 0755 target/release/btmon debian/bettermon/usr/bin/btmon
+	install -Dpm 0755 target/release/bettermon debian/bettermon/usr/bin/bettermon
+	ln -s bettermon debian/bettermon/usr/bin/btrmon
 	install -Dpm 0644 README.md debian/bettermon/usr/share/doc/bettermon/README.md
 	install -Dpm 0644 docs/ARCHITECTURE.md debian/bettermon/usr/share/doc/bettermon/ARCHITECTURE.md
 

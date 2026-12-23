@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_VERSION="$(grep -m1 '^version' "${REPO_ROOT}/Cargo.toml" | cut -d'"' -f2)"
 VERSION="${1:-${DEFAULT_VERSION}}"
 OUT_DIR="${2:-${REPO_ROOT}/dist}"
-BIN_PATH="${REPO_ROOT}/target/release/btmon"
+BIN_PATH="${REPO_ROOT}/target/release/bettermon"
 
 if [[ ! -f "${BIN_PATH}" ]]; then
     echo "error: ${BIN_PATH} not found. Run 'cargo build --release' first." >&2
@@ -41,7 +41,8 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p -m 0755 "${STAGE}/DEBIAN" "${STAGE}/usr" "${STAGE}/usr/bin" "${STAGE}/usr/share" "${STAGE}/usr/share/doc" "${STAGE}/usr/share/doc/bettermon"
-install -m 0755 "${BIN_PATH}" "${STAGE}/usr/bin/btmon"
+install -m 0755 "${BIN_PATH}" "${STAGE}/usr/bin/bettermon"
+ln -s bettermon "${STAGE}/usr/bin/btrmon"
 install -m 0644 "${REPO_ROOT}/README.md" "${STAGE}/usr/share/doc/bettermon/README.md"
 install -m 0644 "${REPO_ROOT}/docs/ARCHITECTURE.md" "${STAGE}/usr/share/doc/bettermon/ARCHITECTURE.md"
 install -m 0644 "${REPO_ROOT}/LICENSE-MIT" "${STAGE}/usr/share/doc/bettermon/LICENSE-MIT"
@@ -64,7 +65,7 @@ Recommends: ethtool, iproute2
 Maintainer: Mohamad Javad <mohamad-javad@users.noreply.github.com>
 Homepage: https://github.com/mohamad-javad/bettermon
 Description: Three-level Linux network packet, PHY/MAC, error, and checksum monitor
- bettermon (executable: btmon) monitors Linux network traffic across three
+ bettermon (alias: btrmon) monitors Linux network traffic across three
  architectural levels: pre-RAM physical/MAC hardware via ethtool Generic Netlink
  and SIOCETHTOOL ioctls, driver/ring entry via eBPF XDP, and kernel RAM
  (sk_buff) via eBPF TC and tp_btf tracepoints including dynamic BTF

@@ -1,6 +1,6 @@
 # Maintainer: Mohamad Javad <mohamad-javad@users.noreply.github.com>
 pkgname=bettermon
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc='Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)'
 arch=('x86_64' 'aarch64')
@@ -37,7 +37,8 @@ check() {
 
 package() {
     cd "${pkgname}-${pkgver}"
-    install -Dm755 "target/release/btmon" "${pkgdir}/usr/bin/btmon"
+    install -Dm755 "target/release/bettermon" "${pkgdir}/usr/bin/bettermon"
+    ln -s bettermon "${pkgdir}/usr/bin/btrmon"
     install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
     install -Dm644 "docs/ARCHITECTURE.md" "${pkgdir}/usr/share/doc/${pkgname}/ARCHITECTURE.md"
     install -Dm644 "LICENSE-MIT" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"

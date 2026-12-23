@@ -400,7 +400,7 @@ fn main() -> Result<()> {
 
 fn print_text_summary(snap: &Snapshot, display: DisplayPrefs) {
     println!(
-        "btmon snapshot ({} | kernel {} | eBPF: {} | unit: {} | mode: {})",
+        "bettermon snapshot ({} | kernel {} | eBPF: {} | unit: {} | mode: {})",
         snap.hostname,
         snap.kernel_release,
         if snap.ebpf_status.active {

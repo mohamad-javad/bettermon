@@ -1,6 +1,6 @@
 [package]
 name = "bettermon"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)"
@@ -10,7 +10,7 @@ keywords = ["network", "monitor", "tui", "ebpf", "ethtool"]
 categories = ["command-line-utilities", "network-programming"]
 
 [[bin]]
-name = "btmon"
+name = "bettermon"
 path = "src/main.rs"
 
 [lib]
@@ -41,7 +41,7 @@ recommends = "ethtool, iproute2"
 section = "net"
 priority = "optional"
 assets = [
-    ["target/release/btmon", "usr/bin/btmon", "755"],
+    ["target/release/bettermon", "usr/bin/bettermon", "755"],
     ["README.md", "usr/share/doc/bettermon/README.md", "644"],
     ["docs/ARCHITECTURE.md", "usr/share/doc/bettermon/ARCHITECTURE.md", "644"],
     ["LICENSE-MIT", "usr/share/doc/bettermon/LICENSE-MIT", "644"],

@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_VERSION="$(grep -m1 '^version' "${REPO_ROOT}/Cargo.toml" | cut -d'"' -f2)"
 VERSION="${1:-${DEFAULT_VERSION}}"
 OUT_DIR="${2:-${REPO_ROOT}/dist}"
-BIN_PATH="${REPO_ROOT}/target/release/btmon"
+BIN_PATH="${REPO_ROOT}/target/release/bettermon"
 
 if [[ ! -f "${BIN_PATH}" ]]; then
     echo "error: ${BIN_PATH} not found. Run 'cargo build --release' first." >&2

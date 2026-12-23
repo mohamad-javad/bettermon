@@ -1,6 +1,6 @@
-# bettermon (`btmon`) Architecture
+# bettermon (`btrmon`) Architecture
 
-`bettermon` (executable: `btmon`) is a Linux network packet, hardware/PHY error, rate-comparison, and high-rate checksum monitor built with **Rust** (`ratatui` + `crossterm` + `clap`) and **CO-RE eBPF** (`clang -target bpf` + system `libbpf`).
+`bettermon` (short alias: `btrmon`) is a Linux network packet, hardware/PHY error, rate-comparison, and high-rate checksum monitor built with **Rust** (`ratatui` + `crossterm` + `clap`) and **CO-RE eBPF** (`clang -target bpf` + system `libbpf`).
 
 ## 1. The Three-Level Receive Pipeline on Linux
 

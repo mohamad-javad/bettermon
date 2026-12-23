@@ -1,5 +1,5 @@
 Name:           bettermon
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
@@ -18,7 +18,7 @@ BuildRequires:  zlib-devel
 Requires:       libbpf
 
 %description
-bettermon (executable: btmon) monitors Linux network traffic across three
+bettermon (alias: btrmon) monitors Linux network traffic across three
 architectural levels: pre-RAM physical/MAC hardware via ethtool Generic Netlink
 and SIOCETHTOOL ioctls, driver/ring entry via eBPF XDP, and kernel RAM (sk_buff)
 via eBPF TC and tp_btf tracepoints including dynamic BTF skb_drop_reason
@@ -31,14 +31,18 @@ attribution and optional high-rate checksum verification/repair.
 cargo build --release --locked
 
 %install
-install -Dpm 0755 target/release/btmon %{buildroot}%{_bindir}/btmon
+install -Dpm 0755 target/release/bettermon %{buildroot}%{_bindir}/bettermon
+ln -s bettermon %{buildroot}%{_bindir}/btrmon
 
 %files
 %license LICENSE-MIT LICENSE-APACHE
 %doc README.md docs/ARCHITECTURE.md
-%{_bindir}/btmon
+%{_bindir}/bettermon
+%{_bindir}/btrmon
 
 %changelog
+* Wed Dec 23 2026 bettermon maintainers - 0.1.2-1
+- Rename executable to bettermon with btrmon symlink to avoid conflict with bluez btmon
 * Wed Dec 23 2026 bettermon maintainers - 0.1.1-1
 - Add live bit/byte rate unit toggle (`u` / `--unit`)
 - Add live Approx/Exact number precision mode (`n` / `--format`) across all metrics

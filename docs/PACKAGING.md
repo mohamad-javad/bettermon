@@ -1,6 +1,6 @@
 # Packaging & Distribution Guide
 
-This document explains how `bettermon` (`btmon`) packages are built locally, via GitHub Actions, and distributed to Linux repositories and `crates.io`.
+This document explains how `bettermon` (short alias: `btrmon`) packages are built locally, via GitHub Actions, and distributed to Linux repositories and `crates.io`.
 
 ## 1. Automated GitHub Releases (`.deb`, `.rpm`, `.tar.gz`, `SHA256SUMS.txt`)
 
@@ -27,9 +27,9 @@ cargo build --release --locked
 ### Build `.deb` (Ubuntu / Debian)
 
 ```bash
-./packaging/build-deb.sh 0.1.0 dist
+./packaging/build-deb.sh 0.1.2 dist
 # Install:
-sudo apt install ./dist/bettermon_0.1.0_amd64.deb
+sudo apt install ./dist/bettermon_0.1.2_amd64.deb
 ```
 
 On Debian/Ubuntu, `packaging/build-deb.sh` uses `dpkg-deb --root-owner-group`. On non-Debian build hosts (such as Fedora) where `dpkg-deb` is unavailable, it constructs a standard `!<arch>` Debian `.deb` archive (`debian-binary`, `control.tar.gz`, `data.tar.xz`).
@@ -43,12 +43,12 @@ cargo deb
 ### Build `.rpm` (Fedora / RHEL)
 
 ```bash
-./packaging/build-rpm.sh 0.1.0 dist
+./packaging/build-rpm.sh 0.1.2 dist
 # Install:
-sudo dnf install ./dist/bettermon-0.1.0-1.fc*.x86_64.rpm
+sudo dnf install ./dist/bettermon-0.1.2-1.fc*.x86_64.rpm
 ```
 
-This uses `packaging/bettermon-bin.spec` for fast binary packaging from `target/release/btmon`.
+This uses `packaging/bettermon-bin.spec` for fast binary packaging from `target/release/bettermon` (and creates the `btrmon -> bettermon` symlink).
 
 ## 3. Source Packaging & Distribution Repositories
 
