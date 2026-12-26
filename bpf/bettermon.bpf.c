@@ -157,25 +157,43 @@ static __always_inline struct btmon_kernel_stats *get_or_init_kernel(__u32 ifind
 }
 
 /*
- * Computes Internet checksum of an IPv4 header already copied into `buf` (up to 60 bytes).
- * Returns folded checksum (0 when header is valid), and sets *recomputed to the correct
- * network-order checksum field value (with check field zeroed).
+ * Computes Internet checksum of an IPv4 base header (20 bytes) plus optional
+ * IPv4 options (0..=40 bytes) using strictly constant-size BPF helper loads.
  */
-static __always_inline __u16 ipv4_hdr_csum_check(const __u8 *buf, __u32 ihl_bytes, __be16 *recomputed)
+static __always_inline __u16 ipv4_hdr_csum_check_skb(
+    struct __sk_buff *skb,
+    __u32 l3_off,
+    const struct iphdr *iph,
+    __u32 ihl_bytes,
+    __be16 *recomputed)
 {
+    const __u8 *base = (const __u8 *)iph;
     __u32 sum = 0;
     __u32 sum_no_csum = 0;
 
-    /* ihl_bytes is bounded to [20, 60] and always a multiple of 4. */
 #pragma unroll
-    for (int i = 0; i < 30; i++) {
+    for (int i = 0; i < 10; i++) {
         __u32 off = (__u32)i * 2;
-        if (off + 2 > ihl_bytes)
-            break;
-        __u16 word = ((__u16)buf[off] << 8) | (__u16)buf[off + 1];
+        __u16 word = ((__u16)base[off] << 8) | (__u16)base[off + 1];
         sum += word;
         if (off != 10)
             sum_no_csum += word;
+    }
+
+    if (ihl_bytes > 20) {
+        __u32 opt_off = l3_off + 20;
+        for (int i = 0; i < 10; i++) {
+            __u32 rel = (__u32)i * 4;
+            if (20 + rel >= ihl_bytes)
+                break;
+            __u8 opt4[4] = {};
+            if (bpf_skb_load_bytes(skb, opt_off + rel, opt4, 4) < 0)
+                return 0;
+            __u16 w0 = ((__u16)opt4[0] << 8) | (__u16)opt4[1];
+            __u16 w1 = ((__u16)opt4[2] << 8) | (__u16)opt4[3];
+            sum += w0 + w1;
+            sum_no_csum += w0 + w1;
+        }
     }
 
     __u16 folded = csum_fold_u32(sum);
@@ -299,8 +317,8 @@ int btmon_xdp(struct xdp_md *ctx)
 }
 
 /*
- * Computes partial checksum of an L4 slice using a single 64-byte stack buffer
- * and bpf_csum_diff() in a bounded loop (max 1536 bytes).
+ * Computes partial checksum of an L4 slice using strictly compile-time constant
+ * load/csum sizes (safe for all Linux 5.x-7.x BPF verifiers).
  */
 static __always_inline int compute_l4_csum(
     struct __sk_buff *skb,
@@ -308,42 +326,83 @@ static __always_inline int compute_l4_csum(
     __u32 l4_len,
     __u64 *csum_acc)
 {
-    __u8 chunk[BTMON_CHUNK_SIZE];
+    __u8 chunk[BTMON_CHUNK_SIZE] = {};
     __u32 offset = l4_off;
     __u32 remaining = l4_len;
+    __wsum acc = (__wsum)(*csum_acc);
 
     for (int i = 0; i < BTMON_MAX_CHUNKS; i++) {
-        if (remaining == 0)
+        if (remaining < BTMON_CHUNK_SIZE)
             break;
-
-        if (remaining >= BTMON_CHUNK_SIZE) {
-            if (bpf_skb_load_bytes(skb, offset, chunk, BTMON_CHUNK_SIZE) < 0)
-                return -1;
-            __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, BTMON_CHUNK_SIZE, (__wsum)(*csum_acc));
-            if (diff < 0)
-                return -1;
-            *csum_acc = (__u64)(__u32)diff;
-            offset += BTMON_CHUNK_SIZE;
-            remaining -= BTMON_CHUNK_SIZE;
-        } else {
-            /* Zero stack buffer before partial tail read. */
-            __builtin_memset(chunk, 0, sizeof(chunk));
-            __u32 to_read = remaining & (BTMON_CHUNK_SIZE - 1);
-            if (to_read == 0 || to_read > BTMON_CHUNK_SIZE)
-                break;
-            if (bpf_skb_load_bytes(skb, offset, chunk, to_read) < 0)
-                return -1;
-            /* Round up to 4-byte multiple for bpf_csum_diff; tail bytes are zero. */
-            __u32 padded = (to_read + 3U) & ~3U;
-            if (padded > BTMON_CHUNK_SIZE)
-                padded = BTMON_CHUNK_SIZE;
-            __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, padded, (__wsum)(*csum_acc));
-            if (diff < 0)
-                return -1;
-            *csum_acc = (__u64)(__u32)diff;
-            break;
-        }
+        if (bpf_skb_load_bytes(skb, offset, chunk, BTMON_CHUNK_SIZE) < 0)
+            return -1;
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, BTMON_CHUNK_SIZE, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+        offset += BTMON_CHUNK_SIZE;
+        remaining -= BTMON_CHUNK_SIZE;
     }
+
+    if (remaining >= 32) {
+        if (bpf_skb_load_bytes(skb, offset, chunk, 32) < 0)
+            return -1;
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, 32, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+        offset += 32;
+        remaining -= 32;
+    }
+    if (remaining >= 16) {
+        if (bpf_skb_load_bytes(skb, offset, chunk, 16) < 0)
+            return -1;
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, 16, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+        offset += 16;
+        remaining -= 16;
+    }
+    if (remaining >= 8) {
+        if (bpf_skb_load_bytes(skb, offset, chunk, 8) < 0)
+            return -1;
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, 8, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+        offset += 8;
+        remaining -= 8;
+    }
+    if (remaining >= 4) {
+        if (bpf_skb_load_bytes(skb, offset, chunk, 4) < 0)
+            return -1;
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)chunk, 4, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+        offset += 4;
+        remaining -= 4;
+    }
+    if (remaining > 0) {
+        __u8 tail4[4] = {0, 0, 0, 0};
+        if (remaining == 3) {
+            if (bpf_skb_load_bytes(skb, offset, tail4, 3) < 0)
+                return -1;
+        } else if (remaining == 2) {
+            if (bpf_skb_load_bytes(skb, offset, tail4, 2) < 0)
+                return -1;
+        } else {
+            if (bpf_skb_load_bytes(skb, offset, tail4, 1) < 0)
+                return -1;
+        }
+        __s64 diff = bpf_csum_diff(0, 0, (__be32 *)tail4, 4, acc);
+        if (diff < 0)
+            return -1;
+        acc = (__wsum)diff;
+    }
+
+    *csum_acc = (__u64)acc;
     return 0;
 }
 
@@ -393,7 +452,6 @@ int btmon_tc_ingress(struct __sk_buff *skb)
     int is_ipv6 = 0;
 
     if (eth_proto == ETH_P_IP) {
-        __u8 ipbuf[60];
         struct iphdr iph;
         if (bpf_skb_load_bytes(skb, l3_off, &iph, sizeof(iph)) < 0)
             return TC_ACT_OK;
@@ -401,12 +459,10 @@ int btmon_tc_ingress(struct __sk_buff *skb)
         __u32 ihl_bytes = (__u32)iph.ihl * 4;
         if (ihl_bytes < sizeof(struct iphdr) || ihl_bytes > 60)
             return TC_ACT_OK;
-        if (bpf_skb_load_bytes(skb, l3_off, ipbuf, ihl_bytes) < 0)
-            return TC_ACT_OK;
 
         __be16 fixed_ip_csum = 0;
         s->ipv4_checked++;
-        if (ipv4_hdr_csum_check(ipbuf, ihl_bytes, &fixed_ip_csum) != 0) {
+        if (ipv4_hdr_csum_check_skb(skb, l3_off, &iph, ihl_bytes, &fixed_ip_csum) != 0) {
             s->ipv4_bad++;
             if (repair) {
                 if (bpf_skb_store_bytes(skb, l3_off + 10, &fixed_ip_csum, sizeof(fixed_ip_csum), 0) == 0) {

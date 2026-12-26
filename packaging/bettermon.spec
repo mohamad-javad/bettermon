@@ -1,6 +1,6 @@
 Name:           bettermon
 Version:        0.1.2
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
 License:        MIT OR Apache-2.0
@@ -41,6 +41,10 @@ ln -s bettermon %{buildroot}%{_bindir}/btrmon
 %{_bindir}/btrmon
 
 %changelog
+* Sat Dec 26 2026 bettermon maintainers - 0.1.2-2
+- Fix BPF verifier compatibility on Ubuntu kernels (constant-size skb loads and csum diffs)
+- Capture libbpf kernel verifier logs and add progressive per-program fallback loading
+
 * Wed Dec 23 2026 bettermon maintainers - 0.1.2-1
 - Rename executable to bettermon with btrmon symlink to avoid conflict with bluez btmon
 * Wed Dec 23 2026 bettermon maintainers - 0.1.1-1

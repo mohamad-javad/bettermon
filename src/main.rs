@@ -139,8 +139,12 @@ impl Runtime {
                 btf_reasons_loaded: engine.resolver.len(),
                 xdp_attached_count: xdp_cnt,
                 tc_attached_count: tc_cnt,
-                status_message: "CO-RE eBPF probes attached (XDP + TC + tp_btf)".to_string(),
-                last_error: None,
+                status_message: if engine.load_warning.is_some() {
+                    "CO-RE eBPF active (partial fallback — see note below)".to_string()
+                } else {
+                    "CO-RE eBPF probes attached (XDP + TC + tp_btf)".to_string()
+                },
+                last_error: engine.load_warning.clone(),
             };
             (raw, attached, status)
         } else {
@@ -151,8 +155,11 @@ impl Runtime {
                 btf_reasons_loaded: self.fallback_resolver.len(),
                 xdp_attached_count: 0,
                 tc_attached_count: 0,
-                status_message: "Running without eBPF (run with sudo for XDP/TC/kfree_skb)"
-                    .to_string(),
+                status_message: if self.is_root {
+                    "eBPF load failed despite root privileges (see details below)".to_string()
+                } else {
+                    "Running without eBPF (run with sudo for XDP/TC/kfree_skb)".to_string()
+                },
                 last_error: self.ebpf_last_error.clone(),
             };
             (EbpfRawData::default(), HashMap::new(), status)
@@ -411,6 +418,9 @@ fn print_text_summary(snap: &Snapshot, display: DisplayPrefs) {
         display.rate_unit.short_label(),
         display.number_format.short_label(),
     );
+    if let Some(err) = snap.ebpf_status.last_error.as_deref() {
+        println!("eBPF note: {err}");
+    }
     println!(
         "Grand Total Errors: {} (PHY:{} NIC:{} RING:{} RAM:{} SOCK:{})",
         fmt_count_mode(snap.errors.grand_total, display.number_format),

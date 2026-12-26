@@ -1,11 +1,12 @@
 %{!?pkg_version:%define pkg_version 0.1.2}
+%{!?pkg_release:%define pkg_release 1}
 %{!?src_root:%define src_root .}
 
 %global debug_package %{nil}
 
 Name:           bettermon
 Version:        %{pkg_version}
-Release:        1%{?dist}
+Release:        %{pkg_release}%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
 License:        MIT OR Apache-2.0

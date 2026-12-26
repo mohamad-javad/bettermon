@@ -20,6 +20,40 @@ pub const XDP_FLAGS_DRV_MODE: u32 = 1 << 2;
 pub const BPF_TC_INGRESS: c_int = 1 << 0;
 pub const BPF_TC_EGRESS: c_int = 1 << 1;
 
+/* struct bpf_object_open_opts prefix through kernel_log_level (libbpf 0.7 - 1.7+). */
+#[repr(C)]
+pub struct BpfObjectOpenOpts {
+    pub sz: size_t,
+    pub object_name: *const c_char,
+    pub relaxed_maps: bool,
+    pub pin_root_path: *const c_char,
+    pub attach_prog_fd_stub: u32,
+    pub kconfig: *const c_char,
+    pub btf_custom_path: *const c_char,
+    pub kernel_log_buf: *mut c_char,
+    pub kernel_log_size: size_t,
+    pub kernel_log_level: u32,
+    pub _pad: u32,
+}
+
+impl BpfObjectOpenOpts {
+    pub fn with_log_buf(buf: &mut [u8]) -> Self {
+        Self {
+            sz: std::mem::size_of::<Self>(),
+            object_name: std::ptr::null(),
+            relaxed_maps: false,
+            pin_root_path: std::ptr::null(),
+            attach_prog_fd_stub: 0,
+            kconfig: std::ptr::null(),
+            btf_custom_path: std::ptr::null(),
+            kernel_log_buf: buf.as_mut_ptr().cast(),
+            kernel_log_size: buf.len(),
+            kernel_log_level: 0,
+            _pad: 0,
+        }
+    }
+}
+
 /* struct bpf_tc_hook (from /usr/include/bpf/libbpf.h, libbpf 1.7.0+) */
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -109,6 +143,7 @@ extern "C" {
     pub fn bpf_object__find_map_by_name(obj: *const BpfObject, name: *const c_char) -> *mut BpfMap;
 
     pub fn bpf_program__fd(prog: *const BpfProgram) -> c_int;
+    pub fn bpf_program__set_autoload(prog: *mut BpfProgram, autoload: bool) -> c_int;
     pub fn bpf_program__attach(prog: *const BpfProgram) -> *mut BpfLink;
     pub fn bpf_link__destroy(link: *mut BpfLink) -> c_int;
 

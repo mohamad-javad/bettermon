@@ -4,7 +4,7 @@ use crate::ui::widgets::{fmt_count_mode, fmt_pass_pct, DisplayPrefs};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 
 pub fn render(
@@ -17,7 +17,7 @@ pub fn render(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(5),
+            Constraint::Length(6),
             Constraint::Length(11),
             Constraint::Min(6),
         ])
@@ -32,6 +32,8 @@ pub fn render(
     };
     let status_badge = if eb.active {
         Span::styled("● ACTIVE ", theme::ok_style())
+    } else if snap.is_root {
+        Span::styled("● LIMITED (eBPF load failed) ", theme::warn_style())
     } else {
         Span::styled("● LIMITED (run with sudo for full eBPF) ", theme::warn_style())
     };
@@ -69,6 +71,7 @@ pub fn render(
     ];
     f.render_widget(
         Paragraph::new(banner_lines)
+            .wrap(Wrap { trim: true })
             .block(theme::rounded_block(" High-Rate Checksum & eBPF Engine ", true)),
         chunks[0],
     );
