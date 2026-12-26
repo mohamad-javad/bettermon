@@ -91,14 +91,14 @@ Download the latest `.deb`, `.rpm`, or `.tar.gz` from the [Releases](https://git
 
 ```bash
 # Ubuntu 24.04+ / Debian 13+ (requires libbpf1, glibc >= 2.39)
-sudo apt install ./bettermon_0.1.3_amd64.deb
+sudo apt install ./bettermon_0.1.4_amd64.deb
 
 # Fedora (requires libbpf)
-sudo dnf install ./bettermon-0.1.3-1.fc*.x86_64.rpm
+sudo dnf install ./bettermon-0.1.4-1.fc*.x86_64.rpm
 
 # Portable tarball
-tar -xzf bettermon-v0.1.3-linux-x86_64.tar.gz
-sudo install -m 0755 bettermon-v0.1.3-linux-x86_64/bettermon /usr/local/bin/bettermon
+tar -xzf bettermon-v0.1.4-linux-x86_64.tar.gz
+sudo install -m 0755 bettermon-v0.1.4-linux-x86_64/bettermon /usr/local/bin/bettermon
 sudo ln -sf bettermon /usr/local/bin/btrmon
 ```
 
@@ -143,6 +143,7 @@ sudo ./target/release/bettermon --once --json --interval 500
 | `j` / `k` / `PgUp` / `PgDn` / `g` / `G` / Mouse Wheel | Scroll table smoothly |
 | `z` (Errors tab) | Toggle `Non-Zero Only` vs `All Counters` |
 | `f` (Errors tab) | Toggle `Selected Interface` vs `All Interfaces` |
+| `c` / `C` (Errors tab) | Reset error counters to zero from now (`c`) or restore cumulative totals (`C`) |
 | `r` (Checksum tab) | Toggle opt-in eBPF L3/L4 checksum repair (default: **OFF**) |
 | `m` / `h` / `l` (Tuning tab) | Switch `Sysctl` vs `Ethtool`, and cycle categories |
 | `Space` / `Enter` / `/` (Tuning tab) | Toggle value, open Edit modal, or search parameters |

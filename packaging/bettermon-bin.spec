@@ -1,4 +1,4 @@
-%{!?pkg_version:%define pkg_version 0.1.3}
+%{!?pkg_version:%define pkg_version 0.1.4}
 %{!?pkg_release:%define pkg_release 1}
 %{!?src_root:%define src_root .}
 

@@ -121,6 +121,8 @@ pub struct ErrorSummary {
     pub per_interface_totals: BTreeMap<String, u64>,
     pub per_protocol_totals: BTreeMap<Protocol, u64>,
     pub entries: Vec<ErrorEntry>,
+    pub reset_active: bool,
+    pub reset_elapsed_secs: Option<u64>,
 }
 
 /// Mirror of Linux `struct rtnl_link_stats64` (24 x u64 counters).

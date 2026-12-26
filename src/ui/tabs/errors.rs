@@ -9,6 +9,16 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::Frame;
 
+fn fmt_elapsed(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m{:02}s", secs / 60, secs % 60)
+    } else {
+        format!("{}h{:02}m", secs / 3600, (secs % 3600) / 60)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render(
     f: &mut Frame,
@@ -56,7 +66,11 @@ pub fn render(
     render_kpi_card(
         f,
         kpis[0],
-        "GRAND TOTAL",
+        if s.reset_active {
+            "TOTAL (RESET)"
+        } else {
+            "GRAND TOTAL"
+        },
         fmt_count_mode(s.grand_total, display.number_format),
         Some(fmt_rate_mode(s.grand_rate_per_sec, display.number_format)),
         if s.grand_total > 0 {
@@ -158,9 +172,16 @@ pub fn render(
     if !any_proto {
         proto_spans.push(Span::styled(" ● No active errors across protocols", theme::ok_style()));
     }
+    let proto_title = if s.reset_active {
+        format!(
+            " Errors by Protocol (Since Reset: {}) ",
+            fmt_elapsed(s.reset_elapsed_secs.unwrap_or(0))
+        )
+    } else {
+        " Errors by Protocol ".to_string()
+    };
     f.render_widget(
-        Paragraph::new(Line::from(proto_spans))
-            .block(theme::rounded_block(" Errors by Protocol ", false)),
+        Paragraph::new(Line::from(proto_spans)).block(theme::rounded_block(proto_title, false)),
         chunks[1],
     );
 
@@ -208,7 +229,12 @@ pub fn render(
             Cell::from("0"),
             Cell::from("0/s"),
             Cell::from("0%"),
-            Cell::from("All monitored counters are currently zero.").style(theme::muted_style()),
+            Cell::from(if s.reset_active {
+                "All monitored counters are zero since reset (press 'C' to restore cumulative)."
+            } else {
+                "All monitored counters are currently zero."
+            })
+            .style(theme::muted_style()),
         ])]
     } else {
         filtered
@@ -251,12 +277,22 @@ pub fn render(
         Constraint::Min(22),
     ];
 
-    let title = format!(
-        " Detailed Errors ({} rows) │ Filter: {} │ Scope: {}  [z/f] ",
-        filtered.len(),
-        if non_zero_only { "Non-Zero" } else { "All" },
-        filter_iface.unwrap_or("All Interfaces"),
-    );
+    let title = if s.reset_active {
+        format!(
+            " Detailed Errors ({} rows) │ Filter: {} │ Scope: {} │ Since Reset ({})  [z/f/c/C] ",
+            filtered.len(),
+            if non_zero_only { "Non-Zero" } else { "All" },
+            filter_iface.unwrap_or("All Interfaces"),
+            fmt_elapsed(s.reset_elapsed_secs.unwrap_or(0)),
+        )
+    } else {
+        format!(
+            " Detailed Errors ({} rows) │ Filter: {} │ Scope: {} │ Cumulative  [z/f/c] ",
+            filtered.len(),
+            if non_zero_only { "Non-Zero" } else { "All" },
+            filter_iface.unwrap_or("All Interfaces"),
+        )
+    };
 
     if filtered.is_empty() {
         table_state.select(None);
@@ -341,7 +377,7 @@ pub fn render(
                 theme::muted_style(),
             )),
             Line::from(Span::styled(
-                "Press 'z' to toggle zero-value counters or 'f' to switch interface scope.",
+                "Press 'z' (zero-value), 'f' (iface scope), 'c' (reset counters), or 'C' (restore cumulative).",
                 theme::muted_style(),
             )),
         ]

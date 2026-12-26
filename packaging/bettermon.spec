@@ -1,5 +1,5 @@
 Name:           bettermon
-Version:        0.1.3
+Version:        0.1.4
 Release:        1%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
@@ -41,6 +41,9 @@ ln -s bettermon %{buildroot}%{_bindir}/btrmon
 %{_bindir}/btrmon
 
 %changelog
+* Sat Dec 26 2026 bettermon maintainers - 0.1.4-1
+- Add interactive error counter reset (c) and cumulative restore (C) in Errors tab
+
 * Sat Dec 26 2026 bettermon maintainers - 0.1.3-1
 - Add Tab 6 (Tuning) for categorized network sysctl and all 9 ethtool groups
 - Add built-in inline parameter guides, immutable baseline revert, and boot persistence

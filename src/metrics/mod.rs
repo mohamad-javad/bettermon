@@ -84,12 +84,19 @@ struct PrevIfaceSample {
     total_errors: u64,
 }
 
+type ErrorKey = (String, ErrorLevel, Protocol, String, String);
+type ErrorRateKey = (String, Protocol, String, String);
+
 /// Computes live 3-level data rates, histories, and unified error aggregations across all layers.
 pub struct MetricsEngine {
     last_time: Option<Instant>,
     sample_count: u64,
     prev_ifaces: HashMap<u32, PrevIfaceSample>,
-    prev_error_counts: HashMap<(String, String, String), u64>,
+    prev_error_counts: HashMap<ErrorRateKey, u64>,
+    error_baseline: HashMap<ErrorKey, (u64, u64)>,
+    error_reset_time: Option<Instant>,
+    pending_error_reset: bool,
+    pending_error_restore: bool,
 }
 
 impl Default for MetricsEngine {
@@ -105,7 +112,23 @@ impl MetricsEngine {
             sample_count: 0,
             prev_ifaces: HashMap::new(),
             prev_error_counts: HashMap::new(),
+            error_baseline: HashMap::new(),
+            error_reset_time: None,
+            pending_error_reset: false,
+            pending_error_restore: false,
         }
+    }
+
+    pub fn reset_error_counters(&mut self) {
+        self.pending_error_reset = true;
+        self.pending_error_restore = false;
+    }
+
+    pub fn restore_cumulative_errors(&mut self) {
+        self.error_baseline.clear();
+        self.error_reset_time = None;
+        self.pending_error_reset = false;
+        self.pending_error_restore = true;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -450,8 +473,58 @@ impl MetricsEngine {
         // L4 Socket / Protocol errors from /proc/net/snmp & /proc/net/netstat.
         collect_snmp_errors(&snmp, &mut raw_errors);
 
+        // Merge duplicate entries sharing the same ErrorKey before baseline handling.
+        let mut merged_errors: Vec<ErrorEntry> = Vec::with_capacity(raw_errors.len());
+        let mut key_to_idx: HashMap<ErrorKey, usize> = HashMap::with_capacity(raw_errors.len());
+        for entry in raw_errors {
+            let key = error_key(&entry);
+            if let Some(&idx) = key_to_idx.get(&key) {
+                let dst = &mut merged_errors[idx];
+                dst.count = dst.count.saturating_add(entry.count);
+                dst.bytes = dst.bytes.saturating_add(entry.bytes);
+            } else {
+                key_to_idx.insert(key, merged_errors.len());
+                merged_errors.push(entry);
+            }
+        }
+        let mut raw_errors = merged_errors;
+
+        let just_reset = std::mem::take(&mut self.pending_error_reset);
+        let just_restored = std::mem::take(&mut self.pending_error_restore);
+
+        if just_reset {
+            self.error_baseline.clear();
+            self.error_reset_time = Some(now);
+            for e in &mut raw_errors {
+                self.error_baseline.insert(error_key(e), (e.count, e.bytes));
+                e.count = 0;
+                e.bytes = 0;
+            }
+            self.prev_error_counts.clear();
+        } else if self.error_reset_time.is_some() {
+            for e in &mut raw_errors {
+                let key = error_key(e);
+                if let Some((base_cnt, base_bytes)) = self.error_baseline.get_mut(&key) {
+                    if e.count < *base_cnt {
+                        *base_cnt = e.count;
+                    }
+                    if e.bytes < *base_bytes {
+                        *base_bytes = e.bytes;
+                    }
+                    e.count = e.count.saturating_sub(*base_cnt);
+                    e.bytes = e.bytes.saturating_sub(*base_bytes);
+                }
+            }
+        }
+
         // Compute per-entry rates & aggregate totals.
-        let errors = aggregate_errors(raw_errors, &mut self.prev_error_counts, dt, valid_dt);
+        let error_rate_valid_dt = valid_dt && !just_reset && !just_restored;
+        let mut errors =
+            aggregate_errors(raw_errors, &mut self.prev_error_counts, dt, error_rate_valid_dt);
+        errors.reset_active = self.error_reset_time.is_some();
+        errors.reset_elapsed_secs = self
+            .error_reset_time
+            .map(|t| now.saturating_duration_since(t).as_secs());
 
         // Backfill per-interface total_errors and error_rate_per_sec + history.
         for iface in &mut interfaces {
@@ -461,18 +534,31 @@ impl MetricsEngine {
                 .copied()
                 .unwrap_or(0);
             let prev = self.prev_ifaces.entry(iface.link.ifindex).or_default();
-            let err_rate = if valid_dt {
-                total.saturating_sub(prev.total_errors) as f64 / dt
+            if just_reset {
+                prev.total_errors = 0;
+                prev.err_rate_history.clear();
+                iface.total_errors = 0;
+                iface.error_rate_per_sec = 0.0;
+                iface.rates.err_rate_history.clear();
+            } else if just_restored {
+                prev.total_errors = total;
+                iface.total_errors = total;
+                iface.error_rate_per_sec = 0.0;
+                iface.rates.err_rate_history = prev.err_rate_history.clone();
             } else {
-                0.0
-            };
-            prev.total_errors = total;
-            if valid_dt {
-                push_history(&mut prev.err_rate_history, err_rate.round() as u64);
+                let err_rate = if valid_dt {
+                    total.saturating_sub(prev.total_errors) as f64 / dt
+                } else {
+                    0.0
+                };
+                prev.total_errors = total;
+                if valid_dt {
+                    push_history(&mut prev.err_rate_history, err_rate.round() as u64);
+                }
+                iface.total_errors = total;
+                iface.error_rate_per_sec = err_rate;
+                iface.rates.err_rate_history = prev.err_rate_history.clone();
             }
-            iface.total_errors = total;
-            iface.error_rate_per_sec = err_rate;
-            iface.rates.err_rate_history = prev.err_rate_history.clone();
         }
 
         let ts_ms = SystemTime::now()
@@ -1055,17 +1141,32 @@ fn collect_snmp_errors(snmp: &SnmpSummary, out: &mut Vec<ErrorEntry>) {
     }
 }
 
+fn error_key(e: &ErrorEntry) -> ErrorKey {
+    (
+        e.interface.clone(),
+        e.level,
+        e.protocol,
+        e.error_type.clone(),
+        e.source.clone(),
+    )
+}
+
 /// Aggregates all error entries into level subtotals, per-interface subtotals, and grand total.
 pub fn aggregate_errors(
     mut entries: Vec<ErrorEntry>,
-    prev_counts: &mut HashMap<(String, String, String), u64>,
+    prev_counts: &mut HashMap<ErrorRateKey, u64>,
     dt: f64,
     valid_dt: bool,
 ) -> ErrorSummary {
     let mut summary = ErrorSummary::default();
 
     for e in &mut entries {
-        let key = (e.interface.clone(), e.error_type.clone(), e.source.clone());
+        let key = (
+            e.interface.clone(),
+            e.protocol,
+            e.error_type.clone(),
+            e.source.clone(),
+        );
         if valid_dt {
             let prev = prev_counts.get(&key).copied().unwrap_or(e.count);
             e.rate_per_sec = e.count.saturating_sub(prev) as f64 / dt;
@@ -1346,5 +1447,125 @@ mod tests {
         assert!(r.l3_kernel_rx_bps > r.rx_without_errors_bps);
         assert!(r.rx_error_bps > 0.0);
         assert!(r.rx_clean_pct > 0.0 && r.rx_clean_pct < 100.0);
+    }
+
+    #[test]
+    fn error_reset_zeroes_all_totals_tracks_new_errors_and_restores_cumulative() {
+        use crate::ebpf::types::{BtmonDropKey, BtmonDropVal};
+        use std::collections::BTreeMap;
+
+        let mut engine = MetricsEngine::new();
+        let t0 = Instant::now();
+        let resolver = DropReasonResolver::load();
+        let empty_att = HashMap::new();
+
+        let make_snap = |eng: &mut MetricsEngine,
+                         ts: Instant,
+                         crc_errors: u64,
+                         drop_cnt: u64,
+                         drop_bytes: u64,
+                         softnet_dropped: u64,
+                         tcp_retrans: u64| {
+            let mut link = LinkInfo {
+                ifindex: 2,
+                name: "eth0".into(),
+                operstate: "UP".into(),
+                is_up: true,
+                ..Default::default()
+            };
+            link.stats64.rx_crc_errors = crc_errors;
+
+            let mut emap = HashMap::new();
+            emap.insert(2, EthtoolInfo::default());
+
+            let mut raw = EbpfRawData::default();
+            raw.drops.insert(
+                BtmonDropKey {
+                    ifindex: 2,
+                    reason: 2,
+                    eth_proto: 0x0800,
+                    ip_proto: 6,
+                    pad: 0,
+                },
+                BtmonDropVal {
+                    count: drop_cnt,
+                    bytes: drop_bytes,
+                },
+            );
+
+            let softnet = vec![SoftnetCpuStats {
+                dropped: softnet_dropped,
+                ..Default::default()
+            }];
+
+            let mut tcp_table = BTreeMap::new();
+            tcp_table.insert("RetransSegs".to_string(), tcp_retrans);
+            let mut snmp = SnmpSummary::default();
+            snmp.tables.insert("Tcp".to_string(), tcp_table);
+
+            eng.build_snapshot(
+                ts,
+                500,
+                true,
+                "h".into(),
+                "k".into(),
+                vec![link],
+                emap,
+                EbpfEngineStatus::default(),
+                &raw,
+                &empty_att,
+                &resolver,
+                softnet,
+                snmp,
+            )
+        };
+
+        // Initial snapshot: 10 CRC + 5 eBPF drops + 3 softnet + 7 TCP retrans = 25 total
+        let s0 = make_snap(&mut engine, t0, 10, 5, 600, 3, 7);
+        assert!(!s0.errors.reset_active);
+        assert_eq!(s0.errors.reset_elapsed_secs, None);
+        assert_eq!(s0.errors.grand_total, 25);
+        assert_eq!(s0.interfaces[0].total_errors, 15);
+
+        // Reset counters with unchanged raw values -> everything zeroes cleanly
+        engine.reset_error_counters();
+        let s1 = make_snap(&mut engine, t0 + std::time::Duration::from_secs(1), 10, 5, 600, 3, 7);
+        assert!(s1.errors.reset_active);
+        assert_eq!(s1.errors.reset_elapsed_secs, Some(0));
+        assert_eq!(s1.errors.grand_total, 0);
+        assert_eq!(s1.errors.grand_rate_per_sec, 0.0);
+        assert_eq!(s1.errors.total_physical_phy, 0);
+        assert_eq!(s1.errors.total_nic_hardware, 0);
+        assert_eq!(s1.errors.total_driver_ring_xdp, 0);
+        assert_eq!(s1.errors.total_kernel_ram, 0);
+        assert_eq!(s1.errors.total_socket_protocol, 0);
+        assert_eq!(s1.interfaces[0].total_errors, 0);
+        assert!(s1.errors.entries.iter().all(|e| e.count == 0 && e.bytes == 0));
+
+        // Increment raw errors by +2 CRC and +1 eBPF drop (+120 bytes)
+        let s2 = make_snap(&mut engine, t0 + std::time::Duration::from_secs(2), 12, 6, 720, 3, 7);
+        assert!(s2.errors.reset_active);
+        assert_eq!(s2.errors.reset_elapsed_secs, Some(1));
+        assert_eq!(s2.errors.grand_total, 3);
+        assert_eq!(s2.errors.total_nic_hardware, 2);
+        assert_eq!(s2.errors.total_kernel_ram, 1);
+        assert_eq!(s2.interfaces[0].total_errors, 3);
+        let drop_entry = s2
+            .errors
+            .entries
+            .iter()
+            .find(|e| e.source == "eBPF kfree_skb")
+            .expect("expected eBPF drop entry");
+        assert_eq!(drop_entry.count, 1);
+        assert_eq!(drop_entry.bytes, 120);
+
+        // Restore cumulative counters -> full totals return with no rate spike
+        engine.restore_cumulative_errors();
+        let s3 = make_snap(&mut engine, t0 + std::time::Duration::from_secs(3), 12, 6, 720, 3, 7);
+        assert!(!s3.errors.reset_active);
+        assert_eq!(s3.errors.reset_elapsed_secs, None);
+        assert_eq!(s3.errors.grand_total, 28);
+        assert_eq!(s3.errors.grand_rate_per_sec, 0.0);
+        assert_eq!(s3.interfaces[0].total_errors, 18);
     }
 }

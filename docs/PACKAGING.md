@@ -27,9 +27,9 @@ cargo build --release --locked
 ### Build `.deb` (Ubuntu / Debian)
 
 ```bash
-./packaging/build-deb.sh 0.1.3 dist
+./packaging/build-deb.sh 0.1.4 dist
 # Install:
-sudo apt install ./dist/bettermon_0.1.3_amd64.deb
+sudo apt install ./dist/bettermon_0.1.4_amd64.deb
 ```
 
 On Debian/Ubuntu, `packaging/build-deb.sh` uses `dpkg-deb --root-owner-group`. On non-Debian build hosts (such as Fedora) where `dpkg-deb` is unavailable, it constructs a standard `!<arch>` Debian `.deb` archive (`debian-binary`, `control.tar.gz`, `data.tar.xz`).
@@ -43,9 +43,9 @@ cargo deb
 ### Build `.rpm` (Fedora / RHEL)
 
 ```bash
-./packaging/build-rpm.sh 0.1.3 dist
+./packaging/build-rpm.sh 0.1.4 dist
 # Install:
-sudo dnf install ./dist/bettermon-0.1.3-1.fc*.x86_64.rpm
+sudo dnf install ./dist/bettermon-0.1.4-1.fc*.x86_64.rpm
 ```
 
 This uses `packaging/bettermon-bin.spec` for fast binary packaging from `target/release/bettermon` (and creates the `btrmon -> bettermon` symlink).

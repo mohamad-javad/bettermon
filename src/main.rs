@@ -38,6 +38,8 @@ extern "C" fn handle_signal(_sig: libc::c_int) {
 
 enum CollectorCmd {
     ToggleRepairChecksum,
+    ResetErrors,
+    RestoreErrors,
     SetPaused(bool),
     Shutdown,
 }
@@ -512,6 +514,24 @@ fn handle_event(
                     state.error_table_state.select(Some(0));
                     *state.error_table_state.offset_mut() = 0;
                 }
+                KeyCode::Char('c')
+                    if state.active_tab == 2
+                        && key.kind == KeyEventKind::Press
+                        && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    let _ = cmd_tx.send(CollectorCmd::ResetErrors);
+                    state.error_scroll = 0;
+                    state.error_table_state.select(Some(0));
+                    *state.error_table_state.offset_mut() = 0;
+                }
+                KeyCode::Char('C')
+                    if state.active_tab == 2 && key.kind == KeyEventKind::Press =>
+                {
+                    let _ = cmd_tx.send(CollectorCmd::RestoreErrors);
+                    state.error_scroll = 0;
+                    state.error_table_state.select(Some(0));
+                    *state.error_table_state.offset_mut() = 0;
+                }
                 KeyCode::Char('r')
                     if state.active_tab == 4 && key.kind == KeyEventKind::Press =>
                 {
@@ -597,6 +617,14 @@ fn main() -> Result<()> {
                 match cmd_rx.try_recv() {
                     Ok(CollectorCmd::ToggleRepairChecksum) => {
                         rt.toggle_repair_checksum();
+                        force_sample = true;
+                    }
+                    Ok(CollectorCmd::ResetErrors) => {
+                        rt.metrics.reset_error_counters();
+                        force_sample = true;
+                    }
+                    Ok(CollectorCmd::RestoreErrors) => {
+                        rt.metrics.restore_cumulative_errors();
                         force_sample = true;
                     }
                     Ok(CollectorCmd::SetPaused(p)) => paused = p,

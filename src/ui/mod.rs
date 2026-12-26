@@ -474,7 +474,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
 
     // Bottom minimal key-hint bar
     let extra_hint = match state.active_tab {
-        2 => "  [z] Zero/All  [f] Iface/All",
+        2 => "  [z] Zero/All  [f] Iface/All  [c] Reset  [C] Full",
         4 => "  [r] Repair",
         5 => "  [m] Domain  [h/l] Group  [Enter] Edit  [P] Persist  [R] Revert All",
         _ => "",
@@ -1028,5 +1028,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn renders_errors_tab_reset_badge_cleanly() {
+        let mut snap = sample_snapshot();
+        snap.errors.reset_active = true;
+        snap.errors.reset_elapsed_secs = Some(65);
+        snap.errors.grand_total = 0;
+        snap.errors.grand_rate_per_sec = 0.0;
+        snap.errors.total_physical_phy = 0;
+        snap.errors.total_nic_hardware = 0;
+        snap.errors.total_driver_ring_xdp = 0;
+        snap.errors.total_kernel_ram = 0;
+        snap.errors.total_socket_protocol = 0;
+        snap.errors.per_protocol_totals.clear();
+        snap.errors.entries.clear();
+
+        let mut terminal = Terminal::new(TestBackend::new(138, 34)).unwrap();
+        let mut state = AppState {
+            active_tab: 2,
+            ..Default::default()
+        };
+        terminal
+            .draw(|f| render(f, &mut state, &snap))
+            .expect("errors tab draw must not panic");
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(text.contains("TOTAL (RESET)"), "expected TOTAL (RESET) KPI card");
+        assert!(text.contains("Since Reset"), "expected Since Reset badge");
+        assert!(text.contains("1m05s"), "expected formatted elapsed 1m05s");
+        assert!(text.contains("[c] Reset"), "expected footer reset hint");
+        assert!(text.contains("[C] Full"), "expected footer restore hint");
     }
 }
