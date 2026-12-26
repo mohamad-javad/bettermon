@@ -36,4 +36,12 @@ pub struct CliArgs {
     /// Output snapshot as JSON (implies --once)
     #[arg(long = "json", default_value_t = false)]
     pub json: bool,
+
+    /// Apply persisted sysctl/ethtool tuning overrides and exit (used on boot)
+    #[arg(long = "apply-persisted", default_value_t = false)]
+    pub apply_persisted: bool,
+
+    /// Revert all modified and persisted sysctl/ethtool tuning to original defaults and exit
+    #[arg(long = "revert-all", default_value_t = false)]
+    pub revert_all: bool,
 }

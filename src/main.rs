@@ -7,6 +7,8 @@ use bettermon::ebpf::btf::DropReasonResolver;
 use bettermon::ebpf::{EbpfEngine, EbpfRawData};
 use bettermon::metrics::MetricsEngine;
 use bettermon::model::{EbpfEngineStatus, Snapshot};
+use bettermon::tuning::TuningManager;
+use bettermon::ui::tabs::tuning::TuningModal;
 use bettermon::ui::widgets::{fmt_count_mode, fmt_rate_unit, DisplayPrefs};
 use bettermon::ui::{self, AppState};
 use clap::Parser;
@@ -224,14 +226,220 @@ fn install_panic_hook() {
     }));
 }
 
+fn selected_iface_name<'a>(snap: &'a Snapshot, state: &AppState) -> &'a str {
+    snap.interfaces
+        .get(state.selected_iface)
+        .map(|i| i.link.name.as_str())
+        .unwrap_or("")
+}
+
+fn handle_tuning_modal_key(
+    key: crossterm::event::KeyEvent,
+    state: &mut AppState,
+    snap: &Snapshot,
+    tuning_mgr: &mut TuningManager,
+) {
+    let iface_name = selected_iface_name(snap, state).to_string();
+    let current_modal = std::mem::replace(&mut state.tuning.modal, TuningModal::None);
+
+    match current_modal {
+        TuningModal::None => {}
+        TuningModal::Search => match key.code {
+            KeyCode::Esc => {
+                state.tuning.search_query.clear();
+                state.tuning.clamp();
+            }
+            KeyCode::Enter => {
+                state.tuning.clamp();
+            }
+            KeyCode::Backspace => {
+                state.tuning.search_query.pop();
+                state.tuning.param_idx = 0;
+                state.tuning.clamp();
+                state.tuning.modal = TuningModal::Search;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                state.tuning.search_query.push(c);
+                state.tuning.param_idx = 0;
+                state.tuning.clamp();
+                state.tuning.modal = TuningModal::Search;
+            }
+            _ => {
+                state.tuning.modal = TuningModal::Search;
+            }
+        },
+        TuningModal::ConfirmRevertAll => match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => match tuning_mgr.revert_all_to_defaults() {
+                Ok(msg) => {
+                    state.tuning.refresh_all(tuning_mgr, &iface_name);
+                    state.tuning.set_status(msg, false);
+                }
+                Err(e) => {
+                    state.tuning.set_status(format!("Revert all failed: {e}"), true);
+                }
+            },
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                state.tuning.set_status("Revert all cancelled.", false);
+            }
+            _ => {
+                state.tuning.modal = TuningModal::ConfirmRevertAll;
+            }
+        },
+        TuningModal::Edit {
+            item_id,
+            mut input,
+            ..
+        } => match key.code {
+            KeyCode::Esc => {}
+            KeyCode::Enter => {
+                if let Some(item) = state.tuning.find_item_by_id(&item_id).cloned() {
+                    match tuning_mgr.apply_item(&item, &input) {
+                        Ok(msg) => {
+                            state.tuning.refresh_all(tuning_mgr, &iface_name);
+                            state.tuning.set_status(msg, false);
+                        }
+                        Err(e) => {
+                            state.tuning.modal = TuningModal::Edit {
+                                item_id,
+                                input,
+                                error: Some(e.to_string()),
+                            };
+                        }
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                input.pop();
+                state.tuning.modal = TuningModal::Edit {
+                    item_id,
+                    input,
+                    error: None,
+                };
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                input.push(c);
+                state.tuning.modal = TuningModal::Edit {
+                    item_id,
+                    input,
+                    error: None,
+                };
+            }
+            _ => {
+                state.tuning.modal = TuningModal::Edit {
+                    item_id,
+                    input,
+                    error: None,
+                };
+            }
+        },
+    }
+}
+
 fn handle_event(
     ev: Event,
     state: &mut AppState,
     snap: &Snapshot,
     cmd_tx: &mpsc::Sender<CollectorCmd>,
+    tuning_mgr: &mut TuningManager,
 ) {
     match ev {
         Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+            if state.active_tab == 5 && state.tuning.is_modal_open() {
+                handle_tuning_modal_key(key, state, snap, tuning_mgr);
+                return;
+            }
+
+            let iface_name = selected_iface_name(snap, state).to_string();
+
+            // Tab 6 Tuning-specific shortcuts (processed before global `u`/`n` etc.).
+            if state.active_tab == 5 {
+                match key.code {
+                    KeyCode::Char('m') if key.kind == KeyEventKind::Press => {
+                        state.tuning.switch_domain(tuning_mgr, &iface_name);
+                        return;
+                    }
+                    KeyCode::Char('h') | KeyCode::Char('[') => {
+                        state.tuning.prev_group();
+                        return;
+                    }
+                    KeyCode::Char('l') | KeyCode::Char(']') => {
+                        state.tuning.next_group();
+                        return;
+                    }
+                    KeyCode::Char('/') if key.kind == KeyEventKind::Press => {
+                        state.tuning.modal = TuningModal::Search;
+                        return;
+                    }
+                    KeyCode::Enter | KeyCode::Char('e') if key.kind == KeyEventKind::Press => {
+                        state.tuning.open_edit_modal();
+                        return;
+                    }
+                    KeyCode::Char(' ') if key.kind == KeyEventKind::Press => {
+                        if let Some(item) = state.tuning.selected_item().cloned() {
+                            if item.read_only || !item.available {
+                                state.tuning.set_status(
+                                    format!("'{}' is read-only or unavailable.", item.name),
+                                    true,
+                                );
+                            } else if let Some(next_val) = item.kind.next_toggle_value(&item.current)
+                            {
+                                match tuning_mgr.apply_item(&item, &next_val) {
+                                    Ok(msg) => {
+                                        state.tuning.refresh_all(tuning_mgr, &iface_name);
+                                        state.tuning.set_status(msg, false);
+                                    }
+                                    Err(e) => {
+                                        state.tuning.set_status(format!("Apply failed: {e}"), true);
+                                    }
+                                }
+                            } else {
+                                state.tuning.open_edit_modal();
+                            }
+                        }
+                        return;
+                    }
+                    KeyCode::Char('x') | KeyCode::Backspace if key.kind == KeyEventKind::Press => {
+                        if let Some(item) = state.tuning.selected_item().cloned() {
+                            match tuning_mgr.revert_item(&item) {
+                                Ok(msg) => {
+                                    state.tuning.refresh_all(tuning_mgr, &iface_name);
+                                    state.tuning.set_status(msg, false);
+                                }
+                                Err(e) => {
+                                    state.tuning.set_status(format!("Revert failed: {e}"), true);
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    KeyCode::Char('P') | KeyCode::Char('w') if key.kind == KeyEventKind::Press => {
+                        match tuning_mgr.persist_current_overrides(
+                            &state.tuning.sysctl_items,
+                            &state.tuning.ethtool_items,
+                        ) {
+                            Ok(msg) => {
+                                state.tuning.refresh_all(tuning_mgr, &iface_name);
+                                state.tuning.set_status(msg, false);
+                            }
+                            Err(e) => {
+                                state.tuning.set_status(format!("Persist failed: {e}"), true);
+                            }
+                        }
+                        return;
+                    }
+                    KeyCode::Char('R') if key.kind == KeyEventKind::Press => {
+                        state.tuning.modal = TuningModal::ConfirmRevertAll;
+                        return;
+                    }
+                    KeyCode::Char('r') | KeyCode::F(5) if key.kind == KeyEventKind::Press => {
+                        state.tuning.refresh_all(tuning_mgr, &iface_name);
+                        state.tuning.set_status("Refreshed sysctl & ethtool values.", false);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+
             match key.code {
                 KeyCode::Char('q') | KeyCode::Esc => state.should_quit = true,
                 KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -242,10 +450,36 @@ fn handle_event(
                 KeyCode::Char('3') => state.set_tab(2),
                 KeyCode::Char('4') => state.set_tab(3),
                 KeyCode::Char('5') => state.set_tab(4),
-                KeyCode::Tab | KeyCode::Right => state.next_tab(),
-                KeyCode::BackTab | KeyCode::Left => state.prev_tab(),
-                KeyCode::Up => state.prev_iface(snap.interfaces.len()),
-                KeyCode::Down => state.next_iface(snap.interfaces.len()),
+                KeyCode::Char('6') => {
+                    state.set_tab(5);
+                    state.tuning.ensure_loaded(tuning_mgr, &iface_name);
+                }
+                KeyCode::Tab | KeyCode::Right => {
+                    state.next_tab();
+                    if state.active_tab == 5 {
+                        state.tuning.ensure_loaded(tuning_mgr, &iface_name);
+                    }
+                }
+                KeyCode::BackTab | KeyCode::Left => {
+                    state.prev_tab();
+                    if state.active_tab == 5 {
+                        state.tuning.ensure_loaded(tuning_mgr, &iface_name);
+                    }
+                }
+                KeyCode::Up => {
+                    state.prev_iface(snap.interfaces.len());
+                    if state.active_tab == 5 {
+                        let next_if = selected_iface_name(snap, state).to_string();
+                        state.tuning.refresh_ethtool(tuning_mgr, &next_if);
+                    }
+                }
+                KeyCode::Down => {
+                    state.next_iface(snap.interfaces.len());
+                    if state.active_tab == 5 {
+                        let next_if = selected_iface_name(snap, state).to_string();
+                        state.tuning.refresh_ethtool(tuning_mgr, &next_if);
+                    }
+                }
                 KeyCode::Char('j') => state.scroll_down(snap, 1),
                 KeyCode::Char('k') => state.scroll_up(snap, 1),
                 KeyCode::PageDown => state.scroll_down(snap, 10),
@@ -288,7 +522,10 @@ fn handle_event(
         }
         Event::Mouse(mouse) => match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                state.handle_tab_click(mouse.column, mouse.row);
+                if state.handle_tab_click(mouse.column, mouse.row) && state.active_tab == 5 {
+                    let iface_name = selected_iface_name(snap, state).to_string();
+                    state.tuning.ensure_loaded(tuning_mgr, &iface_name);
+                }
             }
             MouseEventKind::ScrollDown => state.scroll_down(snap, 3),
             MouseEventKind::ScrollUp => state.scroll_up(snap, 3),
@@ -301,6 +538,26 @@ fn handle_event(
 fn main() -> Result<()> {
     let args = CliArgs::parse();
     install_signal_handlers();
+
+    // Non-interactive tuning recovery/boot commands (run before eBPF/TUI init).
+    if args.apply_persisted {
+        let mgr = TuningManager::system_default();
+        let results = mgr.apply_all_persisted()?;
+        if results.is_empty() {
+            println!("No persisted bettermon tuning settings found.");
+        } else {
+            for line in results {
+                println!("{line}");
+            }
+        }
+        return Ok(());
+    }
+    if args.revert_all {
+        let mut mgr = TuningManager::system_default();
+        let msg = mgr.revert_all_to_defaults()?;
+        println!("{msg}");
+        return Ok(());
+    }
 
     let mut rt = Runtime::new(&args);
 
@@ -369,6 +626,7 @@ fn main() -> Result<()> {
         display,
         ..Default::default()
     };
+    let mut tuning_mgr = TuningManager::system_default();
     let mut snap = initial_snap;
 
     if let Some(pref) = args.interface.as_deref() {
@@ -389,9 +647,9 @@ fn main() -> Result<()> {
 
         // Poll quickly (~60 FPS) and drain all queued input events before redrawing.
         if event::poll(Duration::from_millis(16))? {
-            handle_event(event::read()?, &mut state, &snap, &cmd_tx);
+            handle_event(event::read()?, &mut state, &snap, &cmd_tx, &mut tuning_mgr);
             while !state.should_quit && event::poll(Duration::ZERO)? {
-                handle_event(event::read()?, &mut state, &snap, &cmd_tx);
+                handle_event(event::read()?, &mut state, &snap, &cmd_tx, &mut tuning_mgr);
             }
         }
     }

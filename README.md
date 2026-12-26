@@ -7,7 +7,7 @@
 
 **A fast, modern, zero-clutter 3-level Linux network monitor written in Rust + CO-RE eBPF.**
 
-`bettermon` (short alias: `btrmon`) combines what you normally juggle across `ip`, `bmon`, `ethtool`, `iw`, and `dropwatch` into a single responsive 5-tab terminal UI — tracking every interface from the physical wire/PHY, through DMA rings & XDP, all the way into kernel RAM (`sk_buff`) and sockets.
+`bettermon` (short alias: `btrmon`) combines what you normally juggle across `ip`, `bmon`, `ethtool`, `iw`, `dropwatch`, and `sysctl` into a single responsive 6-tab terminal UI — tracking every interface from the physical wire/PHY, through DMA rings & XDP, all the way into kernel RAM (`sk_buff`) and sockets, plus live tuning and safe rollback.
 
 ![bettermon Overview tab](docs/screenshots/overview.png)
 
@@ -33,6 +33,9 @@
 - **Zero-Lag 60 FPS TUI**
   - Background collector thread keeps scrolling (`j`/`k`/`PgUp`/`PgDn`/`g`/`G`/mouse wheel) instantaneous even while polling Netlink, `ethtool`, and `nl80211`.
   - Distinct single-glyph multi-series charts (`●`, `◆`, `▪`) with subtle shaded area fills and semi-transparent Unicode meters (`▓`/`▒`/`░`).
+- **Interactive Network & NIC Tuning (Tab 6)**
+  - Categorized **7 `sysctl` groups** (60+ network parameters) and **all 9 `ethtool` groups** (offloads, rings, channels, coalescing, pause, link/WoL, EEE, FEC, private flags) with inline plain-English guides and validation.
+  - Records immutable pre-change defaults in `/var/lib/bettermon/baseline.json`, persists overrides via `/etc/sysctl.d/99-bettermon.conf` + `bettermon-tuning.service`, and supports single-item or full rollback (`--revert-all`).
 - **Script-Friendly JSON & Text Modes**
   - Run non-interactively with `--once` or `--json` for monitoring pipelines and automation.
 
@@ -88,14 +91,14 @@ Download the latest `.deb`, `.rpm`, or `.tar.gz` from the [Releases](https://git
 
 ```bash
 # Ubuntu 24.04+ / Debian 13+ (requires libbpf1, glibc >= 2.39)
-sudo apt install ./bettermon_0.1.2_amd64.deb
+sudo apt install ./bettermon_0.1.3_amd64.deb
 
 # Fedora (requires libbpf)
-sudo dnf install ./bettermon-0.1.2-1.fc*.x86_64.rpm
+sudo dnf install ./bettermon-0.1.3-1.fc*.x86_64.rpm
 
 # Portable tarball
-tar -xzf bettermon-v0.1.2-linux-x86_64.tar.gz
-sudo install -m 0755 bettermon-v0.1.2-linux-x86_64/bettermon /usr/local/bin/bettermon
+tar -xzf bettermon-v0.1.3-linux-x86_64.tar.gz
+sudo install -m 0755 bettermon-v0.1.3-linux-x86_64/bettermon /usr/local/bin/bettermon
 sudo ln -sf bettermon /usr/local/bin/btrmon
 ```
 
@@ -135,12 +138,15 @@ sudo ./target/release/bettermon --once --json --interval 500
 
 | Key | Action |
 |---|---|
-| `1`–`5`, `Tab`, `Shift+Tab`, `←`/`→`, Mouse Click | Switch tabs (`Overview`, `Rates & Wire`, `Errors`, `Hardware`, `Checksum & eBPF`) |
+| `1`–`6`, `Tab`, `Shift+Tab`, `←`/`→`, Mouse Click | Switch tabs (`Overview`, `Rates & Wire`, `Errors`, `Hardware`, `Checksum & eBPF`, `Tuning`) |
 | `↑` / `↓` | Select network interface |
 | `j` / `k` / `PgUp` / `PgDn` / `g` / `G` / Mouse Wheel | Scroll table smoothly |
 | `z` (Errors tab) | Toggle `Non-Zero Only` vs `All Counters` |
 | `f` (Errors tab) | Toggle `Selected Interface` vs `All Interfaces` |
 | `r` (Checksum tab) | Toggle opt-in eBPF L3/L4 checksum repair (default: **OFF**) |
+| `m` / `h` / `l` (Tuning tab) | Switch `Sysctl` vs `Ethtool`, and cycle categories |
+| `Space` / `Enter` / `/` (Tuning tab) | Toggle value, open Edit modal, or search parameters |
+| `x` / `P` / `R` (Tuning tab) | Revert item, persist overrides, or revert all to defaults |
 | `u` | Toggle rate unit (`bit`: bps/Kbps/Mbps vs `byte`: B/s, KiB/s, MiB/s) |
 | `n` | Toggle number format (`Approx`: `1.4K` / `Mbps` vs `Exact`: `1423` / `bps` / `B/s`) |
 | `p` | Pause / Resume updates |
@@ -159,6 +165,8 @@ sudo ./target/release/bettermon --once --json --interval 500
     --no-ebpf              Disable eBPF probes (rtnetlink + ethtool + nl80211 + procfs only)
     --once                 Capture one rate-computed snapshot (2 samples) and exit
     --json                 Output snapshot as JSON (implies --once)
+    --apply-persisted      Apply persisted sysctl/ethtool overrides and exit (boot service)
+    --revert-all           Revert all modified & persisted tuning to original defaults and exit
 ```
 
 > **Safety Warning on `--repair-checksum`:** Internet checksums detect corruption and **cannot** reconstruct damaged bits. Enable repair only when troubleshooting a faulty virtual driver or middlebox emitting valid payloads with stale/incorrect checksums — never to hide bad cabling or hardware errors.

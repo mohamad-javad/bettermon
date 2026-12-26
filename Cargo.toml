@@ -1,6 +1,6 @@
 [package]
 name = "bettermon"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor (TUI + eBPF)"

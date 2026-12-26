@@ -1,6 +1,6 @@
 Name:           bettermon
-Version:        0.1.2
-Release:        2%{?dist}
+Version:        0.1.3
+Release:        1%{?dist}
 Summary:        Three-level Linux network packet, ethtool PHY/MAC, error, and checksum monitor
 
 License:        MIT OR Apache-2.0
@@ -41,6 +41,12 @@ ln -s bettermon %{buildroot}%{_bindir}/btrmon
 %{_bindir}/btrmon
 
 %changelog
+* Sat Dec 26 2026 bettermon maintainers - 0.1.3-1
+- Add Tab 6 (Tuning) for categorized network sysctl and all 9 ethtool groups
+- Add built-in inline parameter guides, immutable baseline revert, and boot persistence
+- Add --apply-persisted and --revert-all CLI commands
+- Include Ubuntu eBPF verifier compatibility fixes, log capture, and fallback loading
+
 * Sat Dec 26 2026 bettermon maintainers - 0.1.2-2
 - Fix BPF verifier compatibility on Ubuntu kernels (constant-size skb loads and csum diffs)
 - Capture libbpf kernel verifier logs and add progressive per-program fallback loading

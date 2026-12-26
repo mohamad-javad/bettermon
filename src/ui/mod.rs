@@ -9,12 +9,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, TableState, Tabs};
 use ratatui::Frame;
 
-pub const TAB_TITLES: [&str; 5] = [
+pub const TAB_TITLES: [&str; 6] = [
     " 1 Overview ",
     " 2 Rates & Wire ",
     " 3 Errors ",
     " 4 Hardware ",
     " 5 Checksum & eBPF ",
+    " 6 Tuning ",
 ];
 
 #[derive(Debug, Clone)]
@@ -29,6 +30,7 @@ pub struct AppState {
     pub errors_non_zero_only: bool,
     pub errors_selected_iface_only: bool,
     pub display: widgets::DisplayPrefs,
+    pub tuning: tabs::tuning::TuningUiState,
     pub paused: bool,
     pub should_quit: bool,
     pub tab_areas: Vec<(Rect, usize)>,
@@ -54,6 +56,7 @@ impl Default for AppState {
             errors_non_zero_only: true,
             errors_selected_iface_only: false,
             display: widgets::DisplayPrefs::default(),
+            tuning: tabs::tuning::TuningUiState::default(),
             paused: false,
             should_quit: false,
             tab_areas: Vec::new(),
@@ -199,6 +202,7 @@ impl AppState {
                     self.hw_table_state.select(None);
                 }
             }
+            5 => self.tuning.scroll_down(step),
             _ => {}
         }
     }
@@ -235,6 +239,7 @@ impl AppState {
                     self.hw_table_state.select(None);
                 }
             }
+            5 => self.tuning.scroll_up(step),
             _ => {}
         }
     }
@@ -256,6 +261,7 @@ impl AppState {
                 self.iface_table_state.select(Some(0));
                 *self.iface_table_state.offset_mut() = 0;
             }
+            5 => self.tuning.scroll_top(),
             _ => {}
         }
     }
@@ -283,6 +289,7 @@ impl AppState {
                     self.iface_table_state.select(Some(self.selected_iface));
                 }
             }
+            5 => self.tuning.scroll_bottom(),
             _ => {}
         }
     }
@@ -314,13 +321,24 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
         ])
         .split(f.area());
 
-    // Header + Tab Bar with dynamic error count badge
+    // Header + Tab Bar with dynamic error count badge (compact labels on narrow terminals)
+    let right_w = if root[0].width < 115 { 24 } else { 32 };
     let header_chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(40), Constraint::Length(36)])
+        .constraints([Constraint::Min(40), Constraint::Length(right_w)])
         .split(root[0]);
 
-    let err_tab_label = if snap.errors.grand_total > 0 {
+    let compact_tabs = header_chunks[0].width < 92;
+    let err_tab_label = if compact_tabs {
+        if snap.errors.grand_total > 0 {
+            format!(
+                "3:Err({})",
+                widgets::fmt_count_mode(snap.errors.grand_total, state.display.number_format)
+            )
+        } else {
+            "3:Err".to_string()
+        }
+    } else if snap.errors.grand_total > 0 {
         format!(
             " 3 Errors ({}) ",
             widgets::fmt_count_mode(snap.errors.grand_total, state.display.number_format)
@@ -328,13 +346,25 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
     } else {
         TAB_TITLES[2].to_string()
     };
-    let dynamic_labels: [String; 5] = [
-        TAB_TITLES[0].to_string(),
-        TAB_TITLES[1].to_string(),
-        err_tab_label,
-        TAB_TITLES[3].to_string(),
-        TAB_TITLES[4].to_string(),
-    ];
+    let dynamic_labels: [String; 6] = if compact_tabs {
+        [
+            "1:Ovr".to_string(),
+            "2:Rate".to_string(),
+            err_tab_label,
+            "4:HW".to_string(),
+            "5:eBPF".to_string(),
+            "6:Tune".to_string(),
+        ]
+    } else {
+        [
+            TAB_TITLES[0].to_string(),
+            TAB_TITLES[1].to_string(),
+            err_tab_label,
+            TAB_TITLES[3].to_string(),
+            TAB_TITLES[4].to_string(),
+            TAB_TITLES[5].to_string(),
+        ]
+    };
 
     // Record exact clickable tab bounding boxes.
     state.tab_areas.clear();
@@ -369,6 +399,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
 
     let tabs = Tabs::new(titles)
         .select(state.active_tab)
+        .padding("", "")
         .divider(Span::styled("│", theme::muted_style()))
         .block(
             Block::default()
@@ -437,6 +468,7 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
             state.display,
         ),
         4 => tabs::checksum::render(f, root[1], snap, state.selected_iface, state.display),
+        5 => tabs::tuning::render(f, root[1], snap, state.selected_iface, &mut state.tuning),
         _ => {}
     }
 
@@ -444,10 +476,11 @@ pub fn render(f: &mut Frame, state: &mut AppState, snap: &Snapshot) {
     let extra_hint = match state.active_tab {
         2 => "  [z] Zero/All  [f] Iface/All",
         4 => "  [r] Repair",
+        5 => "  [m] Domain  [h/l] Group  [Enter] Edit  [P] Persist  [R] Revert All",
         _ => "",
     };
     let footer = Paragraph::new(Line::from(vec![
-        Span::styled(" [1-5/Tab] ", theme::title_style()),
+        Span::styled(" [1-6/Tab] ", theme::title_style()),
         Span::styled("Tabs ", theme::text_style()),
         Span::styled("[↑/↓] ", theme::title_style()),
         Span::styled("Iface ", theme::text_style()),
@@ -904,6 +937,95 @@ mod tests {
             assert!(text.contains(" B/s"), "expected exact B/s rate on tab {tab}");
             if tab == 1 {
                 assert!(text.contains("248500000 B"), "expected exact session bytes on Rates tab");
+            }
+        }
+    }
+
+    #[test]
+    fn renders_tuning_tab_domains_and_modals_without_panicking() {
+        use crate::tuning::{TuningDomain, TuningItem, ValueKind};
+        use tabs::tuning::TuningModal;
+
+        let snap = sample_snapshot();
+        let sys_item = TuningItem {
+            id: "net.core.rmem_max".into(),
+            domain: TuningDomain::Sysctl,
+            group: "Core Buffers & Queues".into(),
+            name: "net.core.rmem_max".into(),
+            interface: None,
+            current: "16777216".into(),
+            original: "212992".into(),
+            kind: ValueKind::Uint {
+                min: 4096,
+                max: None,
+                unit: "B",
+            },
+            read_only: false,
+            available: true,
+            modified: true,
+            persisted: true,
+            description: "Maximum allowed socket receive buffer size.".into(),
+            hint: "Raise for high-BDP links.".into(),
+            warning: None,
+            ethtool_meta: None,
+        };
+        let eth_item = TuningItem {
+            id: "ethtool:Offloads:generic-receive-offload".into(),
+            domain: TuningDomain::Ethtool,
+            group: "Offloads & Features".into(),
+            name: "generic-receive-offload".into(),
+            interface: Some("wlp2s0".into()),
+            current: "on".into(),
+            original: "on".into(),
+            kind: ValueKind::OnOff,
+            read_only: false,
+            available: true,
+            modified: false,
+            persisted: false,
+            description: "Merges consecutive incoming packets (GRO).".into(),
+            hint: "Keep ON for throughput.".into(),
+            warning: None,
+            ethtool_meta: None,
+        };
+
+        for (w, h) in [(120u16, 35u16), (80u16, 24u16)] {
+            for (domain, modal) in [
+                (TuningDomain::Sysctl, TuningModal::None),
+                (TuningDomain::Ethtool, TuningModal::None),
+                (
+                    TuningDomain::Sysctl,
+                    TuningModal::Edit {
+                        item_id: "net.core.rmem_max".into(),
+                        input: "16777216".into(),
+                        error: Some("sample error".into()),
+                    },
+                ),
+                (TuningDomain::Sysctl, TuningModal::ConfirmRevertAll),
+            ] {
+                let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+                let mut state = AppState {
+                    active_tab: 5,
+                    ..Default::default()
+                };
+                state.tuning.domain = domain;
+                state.tuning.loaded_once = true;
+                state.tuning.sysctl_items = vec![sys_item.clone()];
+                state.tuning.ethtool_items = vec![eth_item.clone()];
+                state.tuning.modal = modal;
+                terminal
+                    .draw(|f| render(f, &mut state, &snap))
+                    .expect("tuning tab draw must not panic");
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect();
+                assert!(
+                    text.contains("6 Tuning") || text.contains("6:Tune"),
+                    "expected tab 6 label at {w}x{h}"
+                );
             }
         }
     }
